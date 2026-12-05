@@ -1,5 +1,20 @@
-import { builtInSet, lintWith, remediationPrompt } from "@lawlint/core";
-import { type DragEvent, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Diagnostic,
+  type Severity,
+  type Stats,
+  builtInSet,
+  lintWith,
+  remediationPrompt,
+} from "@lawlint/core";
+import {
+  type DragEvent,
+  type ReactNode,
+  type UIEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -9,36 +24,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { ruleDocHref } from "@/lib/rules";
 import { cn } from "@/lib/utils";
-
-type Diagnostic = {
-  ruleId: string;
-  severity: string;
-  message: string;
-  suggestion?: string;
-  line: number;
-  column: number;
-  endLine?: number;
-  endColumn?: number;
-};
 
 type RangedDiagnostic = Diagnostic & { start: number; end: number };
 
-type Stats = {
-  score: number;
-  wordCount: number;
-  sentenceCount: number;
-};
-
-const SAMPLE = `It is important to note that in today's fast-paced world, legal teams must delve into the landscape of regulatory obligations. Moreover, the aforementioned parties shall, pursuant to Section 4(b), cease and desist any and all conduct hereinafter described.
+export const SAMPLE = `It is important to note that in today's fast-paced world, legal teams must delve into the landscape of regulatory obligations. Moreover, the aforementioned parties shall, pursuant to Section 4(b), cease and desist any and all conduct hereinafter described.
 
 Moreover, this Agreement is not only binding but also enforceable. Moreover, it could be said that the obligations herein are arguably very significant — indeed, they are crucially important.
 
 The parties agree. The parties covenant. The parties acknowledge that this arrangement — negotiated, drafted, and executed in good faith — shall be deemed accepted, notwithstanding the foregoing.`;
-
-function escapeHtml(text: string) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 function lineStartOffsets(text: string) {
   const offsets = [0];
@@ -60,20 +55,25 @@ function toRange(diagnostic: Diagnostic, starts: number[], length: number) {
   };
 }
 
-function renderMarks(text: string, diagnostics: RangedDiagnostic[]) {
+function renderMarks(text: string, diagnostics: RangedDiagnostic[]): ReactNode[] {
   const sorted = [...diagnostics].sort((a, b) => a.start - b.start || b.end - a.end);
+  const nodes: ReactNode[] = [];
   let cursor = 0;
-  let html = "";
 
   for (const diagnostic of sorted) {
     if (diagnostic.end <= cursor) continue;
     const start = Math.max(diagnostic.start, cursor);
-    html += escapeHtml(text.slice(cursor, start));
-    html += `<mark class="mark-${diagnostic.severity}">${escapeHtml(text.slice(start, diagnostic.end))}</mark>`;
+    if (start > cursor) nodes.push(text.slice(cursor, start));
+    nodes.push(
+      <mark className={`mark-${diagnostic.severity}`} key={`${start}-${diagnostic.end}`}>
+        {text.slice(start, diagnostic.end)}
+      </mark>,
+    );
     cursor = diagnostic.end;
   }
 
-  return `${html}${escapeHtml(text.slice(cursor))}\n`;
+  nodes.push(`${text.slice(cursor)}\n`);
+  return nodes;
 }
 
 function reportBaseName(sourceName: string) {
@@ -122,7 +122,7 @@ async function writeClipboard(content: string) {
   }
 }
 
-function severityVariant(severity: string) {
+function severityVariant(severity: Severity) {
   if (severity === "error") return "default" as const;
   if (severity === "warning") return "warning" as const;
   return "info" as const;
@@ -158,7 +158,7 @@ export default function LawlintPlayground() {
       if (cancelled) return;
       const options = markdown ? { markdown: true } : {};
       const result = lintWith(text, options, builtInSet());
-      const diagnostics = result.diagnostics as Diagnostic[];
+      const { diagnostics } = result;
       const starts = lineStartOffsets(text);
       const ranged = diagnostics
         .map((diagnostic) => ({
@@ -167,10 +167,10 @@ export default function LawlintPlayground() {
         }))
         .sort((a, b) => a.start - b.start);
 
-      setStats(result.stats as Stats);
+      setStats(result.stats);
       setRangedDiagnostics(ranged);
       setLatestResult({
-        stats: result.stats as Stats,
+        stats: result.stats,
         diagnostics,
       });
     }, 120);
@@ -457,11 +457,9 @@ export default function LawlintPlayground() {
                 ref={backdropRef}
                 className="pointer-events-none absolute inset-0 overflow-hidden"
               >
-                <div
-                  className="whitespace-pre-wrap break-words px-5 py-5 font-mono text-[0.9rem] leading-7 text-transparent"
-                  // biome-ignore lint/security/noDangerouslySetInnerHtml: markup is generated from escaped editor text
-                  dangerouslySetInnerHTML={{ __html: marks }}
-                />
+                <div className="whitespace-pre-wrap break-words px-5 py-5 font-mono text-[0.9rem] leading-7 text-transparent">
+                  {marks}
+                </div>
               </div>
               <Textarea
                 ref={inputRef}
@@ -559,7 +557,7 @@ export default function LawlintPlayground() {
                         </Badge>
                         <a
                           className="text-foreground underline-offset-2 hover:text-primary hover:underline"
-                          href={`/rules/${encodeURIComponent(diagnostic.ruleId)}`}
+                          href={ruleDocHref(diagnostic.ruleId)}
                           onClick={(event) => event.stopPropagation()}
                         >
                           {diagnostic.ruleId}
