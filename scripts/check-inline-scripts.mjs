@@ -66,6 +66,47 @@ function attrName(attr) {
   return undefined;
 }
 
+/** HTML character references that appear in markup attribute literals. */
+const HTML_NAMED_REFS = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  sol: "/",
+  plus: "+",
+};
+
+/**
+ * Decode HTML character references in a markup attribute value. Numeric
+ * refs (`&#47;`, `&#x2F;`) and a small named set (`&sol;`) are enough for
+ * MIME essences. Expression strings are not decoded: Astro HTML-escapes
+ * them on render, so `type={"text&#47;javascript"}` is not a JS MIME type.
+ *
+ * @param {string} text
+ */
+function decodeHtmlCharacterReferences(text) {
+  return text.replace(
+    /&(?:#x([0-9a-fA-F]+)|#([0-9]+)|([a-zA-Z][a-zA-Z0-9]*));/g,
+    (entity, hex, dec, named) => {
+      if (hex !== undefined) {
+        const code = Number.parseInt(hex, 16);
+        return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code === 0 ? 0xfffd : code)
+          : entity;
+      }
+      if (dec !== undefined) {
+        const code = Number(dec);
+        return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code === 0 ? 0xfffd : code)
+          : entity;
+      }
+      const key = named.toLowerCase();
+      return Object.hasOwn(HTML_NAMED_REFS, key) ? HTML_NAMED_REFS[key] : entity;
+    },
+  );
+}
+
 /** @param {unknown} node */
 function unwrapExpr(node) {
   let current = node;
@@ -83,12 +124,18 @@ function unwrapExpr(node) {
   return current;
 }
 
-/** @param {unknown} node @returns {string | undefined} */
-function staticString(node) {
+/**
+ * @param {unknown} node
+ * @param {{ decodeHtml?: boolean }} [options]
+ * @returns {string | undefined}
+ */
+function staticString(node, options = {}) {
   const current = unwrapExpr(node);
   if (!current || typeof current !== "object") return undefined;
   if (current.type === "Literal") {
-    if (typeof current.value === "string") return current.value;
+    if (typeof current.value === "string") {
+      return options.decodeHtml ? decodeHtmlCharacterReferences(current.value) : current.value;
+    }
     if (current.value === null) return "";
     return undefined;
   }
@@ -136,25 +183,69 @@ function frontmatterConstStrings(program) {
   return bindings;
 }
 
+/** @param {unknown} node @param {Set<string>} names */
+function collectBindingNames(node, names) {
+  if (!node || typeof node !== "object" || !("type" in node)) return;
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    names.add(node.name);
+    return;
+  }
+  if (node.type === "AssignmentPattern" && "left" in node) {
+    collectBindingNames(node.left, names);
+    return;
+  }
+  if (node.type === "RestElement" && "argument" in node) {
+    collectBindingNames(node.argument, names);
+    return;
+  }
+  if (node.type === "ArrayPattern" && Array.isArray(node.elements)) {
+    for (const element of node.elements) collectBindingNames(element, names);
+    return;
+  }
+  if (node.type === "ObjectPattern" && Array.isArray(node.properties)) {
+    for (const prop of node.properties) {
+      if (!prop || typeof prop !== "object") continue;
+      if (prop.type === "RestElement") collectBindingNames(prop.argument, names);
+      else if (prop.type === "Property" && "value" in prop) collectBindingNames(prop.value, names);
+    }
+  }
+}
+
 /**
  * @param {unknown[]} attributes
  * @param {Map<string, string>} bindings
+ * @param {Set<string>} shadowed
  * @returns {string | undefined}
  */
-function scriptTypeEssence(attributes, bindings) {
-  const typeAttr = attributes.find((attr) => attrName(attr)?.toLowerCase() === "type");
+function scriptTypeEssence(attributes, bindings, shadowed) {
+  const typeIndex = attributes.findIndex((attr) => attrName(attr)?.toLowerCase() === "type");
+  if (typeIndex === -1) return "";
+  // HTML keeps the first `type`. A preceding spread can supply it; a later
+  // explicit type must not skip the check. Spreads after `type` cannot override.
+  for (let i = 0; i < typeIndex; i++) {
+    const attr = attributes[i];
+    if (attr && typeof attr === "object" && attr.type === "JSXSpreadAttribute") {
+      return undefined;
+    }
+  }
+  const typeAttr = attributes[typeIndex];
   if (!typeAttr || typeof typeAttr !== "object") return "";
   if (!("value" in typeAttr) || typeAttr.value === null || typeAttr.value === undefined) {
     return "";
   }
-  let value = staticString(typeAttr.value);
+  const raw = typeAttr.value;
+  // Markup literals keep character references in the AST (`text&#47;javascript`).
+  // Decode those; leave JS expression strings alone.
+  const isMarkupLiteral = raw && typeof raw === "object" && raw.type === "Literal";
+  let value = staticString(raw, { decodeHtml: Boolean(isMarkupLiteral) });
   if (value === undefined) {
-    const expr = unwrapExpr(typeAttr.value);
+    const expr = unwrapExpr(raw);
     if (
       expr &&
       typeof expr === "object" &&
       expr.type === "Identifier" &&
-      typeof expr.name === "string"
+      typeof expr.name === "string" &&
+      !shadowed.has(expr.name)
     ) {
       value = bindings.get(expr.name);
     }
@@ -169,15 +260,29 @@ export function isExecutableJsType(essence) {
   return JS_SCRIPT_TYPES.has(essence);
 }
 
-/** @param {unknown} node @param {(n: object) => void} visit */
-function walkAst(node, visit) {
+/**
+ * @param {unknown} node
+ * @param {Set<string>} shadowed
+ * @param {(n: object, shadowed: Set<string>) => void} visit
+ */
+function walkAst(node, shadowed, visit) {
   if (node === null || typeof node !== "object") return;
-  if ("type" in node && typeof node.type === "string") visit(node);
+  if ("type" in node && typeof node.type === "string") visit(node, shadowed);
+  const isFn =
+    "type" in node &&
+    (node.type === "ArrowFunctionExpression" ||
+      node.type === "FunctionExpression" ||
+      node.type === "FunctionDeclaration");
+  let nextShadowed = shadowed;
+  if (isFn && "params" in node && Array.isArray(node.params)) {
+    nextShadowed = new Set(shadowed);
+    for (const param of node.params) collectBindingNames(param, nextShadowed);
+  }
   for (const value of Object.values(node)) {
     if (Array.isArray(value)) {
-      for (const item of value) walkAst(item, visit);
+      for (const item of value) walkAst(item, nextShadowed, visit);
     } else {
-      walkAst(value, visit);
+      walkAst(value, nextShadowed, visit);
     }
   }
 }
@@ -186,7 +291,7 @@ function walkAst(node, visit) {
 function programHasTypeScript(program) {
   if (!program) return false;
   let found = false;
-  walkAst(program, (node) => {
+  walkAst(program, new Set(), (node) => {
     if (typeof node.type === "string" && node.type.startsWith("TS")) found = true;
   });
   return found;
@@ -194,7 +299,7 @@ function programHasTypeScript(program) {
 
 /**
  * @param {string} source
- * @returns {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, string> }[]}
+ * @returns {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, string>, shadowed: Set<string> }[]}
  */
 function collectScripts(source) {
   const { ast } = parse(source);
@@ -205,9 +310,9 @@ function collectScripts(source) {
       ? frontmatter.program
       : null;
   const bindings = frontmatterConstStrings(frontmatterProgram);
-  /** @type {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, string> }[]} */
+  /** @type {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, string>, shadowed: Set<string> }[]} */
   const tags = [];
-  walkAst(ast, (node) => {
+  walkAst(ast, new Set(), (node, shadowed) => {
     if (node.type !== "JSXElement") return;
     const open = "openingElement" in node ? node.openingElement : null;
     if (!open || typeof open !== "object") return;
@@ -236,6 +341,7 @@ function collectScripts(source) {
       program: program && typeof program === "object" ? program : null,
       attributes,
       bindings,
+      shadowed,
     });
   });
   return tags;
@@ -266,9 +372,9 @@ export function forbiddenHits(body, sourceType = "script") {
 export function scanAstroSource(source, file = "input.astro") {
   /** @type {{ file: string, id: string }[]} */
   const findings = [];
-  for (const { attrs, body, program, attributes, bindings } of collectScripts(source)) {
+  for (const { attrs, body, program, attributes, bindings, shadowed } of collectScripts(source)) {
     if (!isInlineScript(attrs)) continue;
-    const essence = scriptTypeEssence(attributes, bindings);
+    const essence = scriptTypeEssence(attributes, bindings, shadowed);
     if (!isExecutableJsType(essence)) continue;
     // Browsers close <script> on </script> case-insensitively, even inside
     // a JS string. Astro still treats </SCRIPT> as body text.

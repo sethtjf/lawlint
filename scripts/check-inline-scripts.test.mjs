@@ -211,6 +211,79 @@ const JSON_LD_TYPE = "application/ld+json";
   ).toEqual([]);
 });
 
+test("scanAstroSource decodes markup MIME character references but not expression strings", () => {
+  expect(
+    scanAstroSource(
+      `<script is:inline type="text&#47;javascript">const n: number = 1;</script>`,
+      "pages/encoded-js.astro",
+    ),
+  ).toEqual([{ file: "pages/encoded-js.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type="text&#x2F;javascript">const n: number = 1;</script>`,
+      "pages/hex-js.astro",
+    ),
+  ).toEqual([{ file: "pages/hex-js.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type="&#109;odule">const n: number = 1;</script>`,
+      "pages/encoded-module.astro",
+    ),
+  ).toEqual([{ file: "pages/encoded-module.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type="text&sol;javascript">const n: number = 1;</script>`,
+      "pages/named-js.astro",
+    ),
+  ).toEqual([{ file: "pages/named-js.astro", id: "invalid-javascript" }]);
+  // Expression strings are HTML-escaped on render, so this is not a JS MIME type.
+  expect(
+    scanAstroSource(
+      `<script is:inline type={"text&#47;javascript"}>const n: number = 1;</script>`,
+      "pages/expr-encoded.astro",
+    ),
+  ).toEqual([]);
+});
+
+test("scanAstroSource does not resolve identifiers shadowed by enclosing params", () => {
+  const json = '{"@context":"https://schema.org"}';
+  expect(
+    scanAstroSource(
+      `---
+const scriptType = "application/ld+json";
+---
+{["module"].map(scriptType => <script is:inline type={scriptType}>const n: number = 1;</script>)}`,
+      "pages/shadowed.astro",
+    ),
+  ).toEqual([{ file: "pages/shadowed.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `---
+const JSON_LD_TYPE = "application/ld+json";
+---
+{items.map(item => <script is:inline type={JSON_LD_TYPE}>${json}</script>)}`,
+      "pages/unshadowed.astro",
+    ),
+  ).toEqual([]);
+});
+
+test("scanAstroSource treats a preceding spread type as unknown instead of skipping", () => {
+  const json = '{"@context":"https://schema.org"}';
+  expect(
+    scanAstroSource(
+      `<script is:inline {...{type: "module"}} type="application/ld+json">const n: number = 1;</script>`,
+      "pages/spread-before.astro",
+    ),
+  ).toEqual([{ file: "pages/spread-before.astro", id: "invalid-javascript" }]);
+  // HTML keeps the first `type`, so a later spread does not override JSON-LD.
+  expect(
+    scanAstroSource(
+      `<script is:inline type="application/ld+json" {...{extra: true}}>${json}</script>`,
+      "pages/spread-after.astro",
+    ),
+  ).toEqual([]);
+});
+
 test("scanAstroSource still checks expression-valued module types and ignores data-type", () => {
   expect(
     scanAstroSource(
