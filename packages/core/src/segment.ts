@@ -102,7 +102,6 @@ export function u16ToByteTable(s: string): Uint32Array {
 
 /** Split the block slice `range` (byte offsets into `src`) into sentences. */
 export function splitSentences(slice: string, base: number, source: string): Sentence[] {
-  // `slice` is the decoded block text; `base` is its absolute byte start.
   const chars: [number, string][] = [...charIndices(slice)];
   const u16ToByte = u16ToByteTable(slice);
   const byteOf = (u16: number) => u16ToByte[u16];
@@ -174,7 +173,7 @@ export function splitSentences(slice: string, base: number, source: string): Sen
   return sentences;
 }
 
-function makeSentence(source: string, range: TextRange, text: string): Sentence {
+function makeSentence(_source: string, range: TextRange, text: string): Sentence {
   return { range, tokens: tokenize(text, range.start), isCitation: isCitationSentence(text) };
 }
 

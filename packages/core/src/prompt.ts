@@ -1,5 +1,3 @@
-// Remediation prompt — mirrors prompt.rs.
-
 import type { RuleSet } from "./registry";
 import type { LintResult } from "./types";
 

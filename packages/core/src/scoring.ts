@@ -1,9 +1,7 @@
-// Finalize: line/col/excerpt, stats, score — mirrors scoring.rs.
-
 import type { Document } from "./document";
 import { compileRustRegex } from "./regex";
 import type { Diagnostic, LintResult, Severity } from "./types";
-import { type Src, wsTrim, wsTrimEnd, wsTrimStart } from "./utf8";
+import { type Src, wsTrim } from "./utf8";
 
 const WORD_RE = compileRustRegex(String.raw`(?u)\b[\w'’-]+\b`, "g");
 

@@ -3,7 +3,7 @@
 // not ported: the TS Judge interface is synchronous, so concurrency cannot
 // change ordering.
 
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { parse } from "../src/document";
 import type { Block, Document } from "../src/document";
 import {

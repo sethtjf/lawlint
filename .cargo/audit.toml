@@ -1,0 +1,28 @@
+# cargo-audit exceptions. New advisories still fail CI until listed here.
+#
+# The Rust crates are being retired in favor of packages/core. Do not take
+# major upgrades (zip 0.6 → 9, zstd-safe 5 → 7) on that stack; ignore the
+# current hits instead. Patch-level bumps belong in Cargo.lock.
+
+[advisories]
+ignore = [
+  # unmaintained unsafe-libyaml via serde_yaml; no patched release
+  "RUSTSEC-2024-0449",
+  # zip 0.6, used by lawlint-cli archives and lawlint-docx; patched in 9.x
+  "RUSTSEC-2026-0548",
+  "RUSTSEC-2026-0367",
+  "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0368",
+  # zstd-safe 5, pulled by zip; patched in 7.x / 8.x
+  "RUSTSEC-2026-0403",
+  "RUSTSEC-2026-0397",
+  "RUSTSEC-2026-0400",
+  "RUSTSEC-2026-0404",
+  "RUSTSEC-2026-0401",
+  "RUSTSEC-2026-0399",
+  "RUSTSEC-2026-0402",
+  "RUSTSEC-2026-0406",
+  "RUSTSEC-2026-0395",
+]

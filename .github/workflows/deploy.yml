@@ -33,7 +33,7 @@ jobs:
       # 22.12+, as does the Astro 7 it generates against.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
 
       - name: Pin website downloads to the published release
         shell: bash
@@ -75,6 +75,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.149.0"
+          wranglerVersion: "4.171.0"
           workingDirectory: apps/website
           command: deploy --config wrangler.jsonc

@@ -1,5 +1,3 @@
-// Sentence-opener engine — mirrors engines/leading.rs.
-
 import type { Sentence } from "../document";
 import { LoadError } from "../error";
 import type { RuleDef } from "../loader";

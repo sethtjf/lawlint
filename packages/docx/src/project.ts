@@ -7,7 +7,7 @@
 // came from.
 
 import { DocxError } from "./index";
-import { type XmlEvent, local, resolveCharRef, resolvePredefinedEntity, tokenize } from "./xml";
+import { local, resolveCharRef, resolvePredefinedEntity, tokenize } from "./xml";
 
 /** One `<w:t>` text node and the byte range it occupies in the projected text. */
 export interface RunText {
@@ -35,7 +35,6 @@ export function project(documentXml: string): Projection {
   const runs: RunText[] = [];
   let ordinal = 0;
 
-  // State while inside a <w:t>…</w:t>.
   let inT = false;
   let tStart = 0;
 

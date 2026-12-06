@@ -6,14 +6,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "@noble/hashes/sha256";
 import {
-  MemoryCache,
   MockJudge,
   RuleSet,
   Src,
   applyFixes,
   builtInRulesMeta,
   defaultQuoteGround,
-  lint,
   lintFull,
   lintWith,
   parse,
@@ -193,11 +191,6 @@ describe("parity: prompt", () => {
       const text = textOf(c);
       const result = lintWith(text, optionsFor(c), rulesFor(c));
       const prompt = remediationPrompt({ kind: "text", text }, result, rulesFor(c));
-      const expected = c.output as {
-        prompt?: string | null;
-        promptSha256?: string;
-        length?: number;
-      };
       const expectedP = c.output as {
         prompt?: string | null;
         promptSha256?: string;

@@ -1,4 +1,4 @@
-// Node-only entry for @lawlint/core: filesystem rule loading.
+// Node-only filesystem loading. The browser entry must not import this module.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";

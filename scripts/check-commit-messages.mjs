@@ -166,12 +166,11 @@ function main() {
   for (const { sha, message, failure } of failures) {
     const subject = message.split("\n")[0];
     const where = /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 7) : sha;
-    console.error(
-      `\n✖ release-please cannot parse this commit message` +
-        `\n  commit:  ${where}` +
-        `\n  subject: ${subject}` +
-        `\n  error:   ${failure}${blame(message, failure)}`,
-    );
+    console.error(`
+✖ release-please cannot parse this commit message
+  commit:  ${where}
+  subject: ${subject}
+  error:   ${failure}${blame(message, failure)}`);
   }
 
   if (failures.length > 0) {

@@ -1,6 +1,6 @@
 // Ported from crates/lawlint-core/src/loader.rs #[cfg(test)].
 
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Granularity } from "../src/judge";
 import {
   engineTier,

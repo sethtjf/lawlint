@@ -1,5 +1,3 @@
-// Density engine — mirrors engines/density.rs.
-
 import type { Block, Document } from "../document";
 import { LoadError } from "../error";
 import type { RuleDef } from "../loader";

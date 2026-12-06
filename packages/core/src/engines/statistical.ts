@@ -1,5 +1,3 @@
-// Statistical (metric) engine — mirrors engines/statistical.rs.
-
 import type { Block, Document, Sentence } from "../document";
 import { LoadError } from "../error";
 import {

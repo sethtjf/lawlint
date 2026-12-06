@@ -1,6 +1,6 @@
 // Ported from crates/lawlint-core/src/markdown.rs #[cfg(test)].
 
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type { BlockKind } from "../src/document";
 import { markdownBlocks, plainBlocks } from "../src/markdown";
 import { Src } from "../src/utf8";

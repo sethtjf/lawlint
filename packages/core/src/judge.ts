@@ -1,5 +1,3 @@
-// Tier-3 (inferential) pipeline — mirrors judge.rs.
-
 import { sha256 } from "@noble/hashes/sha256";
 import type { Document } from "./document";
 import { JudgeError } from "./error";
@@ -284,7 +282,7 @@ export function defaultQuoteGround(
   quote: string,
   chunkText: string,
   chunkRange: TextRange,
-  src?: Src,
+  _src?: Src,
 ): TextRange | undefined {
   if (quote.length === 0) return undefined;
   // Exact substring (UTF-16 index → byte offset within the chunk).
@@ -298,7 +296,6 @@ export function defaultQuoteGround(
   const chunkCharsArr = [...chunkText];
   const chunkChars = chunkCharsArr.length;
   if (quoteChars > chunkChars) return undefined;
-  // char boundaries in bytes within chunkText
   const boundaries: number[] = [0];
   {
     let b = 0;
@@ -307,7 +304,6 @@ export function defaultQuoteGround(
       boundaries.push(b);
     }
     boundaries.push(b + utf8Len(chunkCharsArr[chunkCharsArr.length - 1] ?? ""));
-    // boundaries now has chunkChars+1 entries
   }
   // Rolling char-multiset prefilter.
   const diff = new Map<string, number>();
@@ -342,8 +338,6 @@ export function defaultQuoteGround(
     end: chunkRange.start + boundaries[best.start + quoteChars],
   };
 }
-
-// ---- MockJudge ----------------------------------------------------------
 
 type ScriptedResponse =
   | { kind: "findings"; findings: JudgeFinding[] }
@@ -402,8 +396,6 @@ export class MockJudge implements Judge {
     return this.model;
   }
 }
-
-// ---- MemoryCache ---------------------------------------------------------
 
 export class MemoryCache implements JudgeCache {
   private readonly inner = new Map<string, JudgeFinding[]>();

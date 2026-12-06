@@ -47,7 +47,6 @@ function extend(current: { v: Open }, containers: Container[], range: TextRange)
   }
 }
 
-// Inline node types that accumulate into the current text block.
 const INLINE = new Set([
   "text",
   "inlineCode",

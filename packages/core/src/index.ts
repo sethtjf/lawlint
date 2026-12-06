@@ -1,5 +1,4 @@
-// Public entry for @lawlint/core — mirrors lawlint-core's lib.rs plus the
-// wasm binding surface. Browser-safe: no node:* imports.
+// Public entry for @lawlint/core. Browser-safe: no node:* imports.
 
 import type { LintOptions } from "./config";
 import * as dispatch from "./dispatch";
@@ -9,11 +8,11 @@ import {
   type JudgeCache,
   type JudgePlan,
   type RubricFragment,
-  defaultQuoteGround,
+  defaultJudgePlan,
   planJudgeWith,
   runJudge,
 } from "./judge";
-import { type PromptSource, remediationPrompt as remediationPromptFn } from "./prompt";
+import { parseRule } from "./loader";
 import { RuleSet } from "./registry";
 import * as scoring from "./scoring";
 import type { Diagnostic, Fix, LintResult } from "./types";
@@ -44,7 +43,7 @@ export {
   runJudge,
 } from "./judge";
 export type { JudgePlan } from "./judge";
-export { parseManifest, parseRule, scanCaptureRefs } from "./loader";
+export { engineTier, parseManifest, parseRule, scanCaptureRefs } from "./loader";
 export type { PatternDef, RuleDef } from "./loader";
 export { remediationPrompt } from "./prompt";
 export type { PromptSource } from "./prompt";
@@ -97,7 +96,7 @@ export function lintWith(text: string, options: LintOptions, rules: RuleSet): Li
 }
 
 function judgePlan(options: LintOptions): JudgePlan {
-  let plan = defaultJudgePlan2();
+  let plan = defaultJudgePlan();
   const judge = options.judge;
   if (judge === undefined) return plan;
   if (judge.contextChars !== undefined) {
@@ -106,7 +105,6 @@ function judgePlan(options: LintOptions): JudgePlan {
   if (judge.perRule !== undefined) plan.perRule = judge.perRule;
   return plan;
 }
-import { defaultJudgePlan as defaultJudgePlan2 } from "./judge";
 
 export function lintFull(
   text: string,
@@ -219,11 +217,7 @@ export function builtInRulesMeta() {
 }
 
 export function validateRule(name: string, markdown: string) {
-  return parseRuleShim(name, markdown);
+  return parseRule(name, markdown);
 }
 
-import { parseRule as parseRuleShim } from "./loader";
-
-export { defaultQuoteGround as default_quote_ground };
-
-void defaultQuoteGround;
+export { defaultQuoteGround as default_quote_ground } from "./judge";

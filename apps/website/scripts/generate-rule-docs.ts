@@ -15,23 +15,11 @@
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { engineTier } from "@lawlint/core";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const RULES_SRC = resolve(ROOT, "../../crates/lawlint-core/builtin/rules");
 const OUT_DIR = join(ROOT, "docs/rules");
-
-/**
- * Engine → serialized tier. This mirrors `engine_tier()` in
- * `crates/lawlint-core/src/loader.rs`; the three tier names are the engine's
- * stable serialized contract, so the mapping is fixed.
- */
-const TIER_BY_ENGINE: Record<string, "static" | "statistical" | "inferential"> = {
-  phrase: "static",
-  leading: "static",
-  density: "statistical",
-  statistical: "statistical",
-  inferential: "inferential",
-};
 
 interface Rule {
   id: string;
@@ -149,7 +137,7 @@ const parseRule = (file: string): Rule | null => {
   const [, yaml, rest] = match;
   const { scalars, examples } = parseFrontmatter(yaml);
   const engine = scalars.engine ?? "phrase";
-  const tier = TIER_BY_ENGINE[engine] ?? "static";
+  const tier = engineTier(engine) ?? "static";
 
   // The prose body is everything outside the two example sections.
   const { prose, sections } = splitSections(rest);
