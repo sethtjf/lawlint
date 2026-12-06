@@ -31,7 +31,14 @@
   },
   "overrides": {
     "fast-uri": "3.1.8",
-    "ip-address": "10.5.0"
+    "ip-address": "10.5.0",
+    "cross-spawn": "7.1.1",
+    "dompurify": "3.5.0",
+    "body-parser": "2.4.0",
+    "tar": "8.0.2",
+    "zod": "4.6.6",
+    "undici": "8.12.2",
+    "ws": "8.23.0"
   },
   "patchedDependencies": {
     "blume@1.7.3": "patches/blume@1.7.3.patch"
