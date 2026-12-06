@@ -305,6 +305,44 @@ const scriptType = "application/ld+json";
       "pages/let-uninitialized.astro",
     ),
   ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `{items.map((item) => {
+  let mime = "application/ld+json";
+  return <script is:inline type={mime}>${json}</script>;
+})}`,
+      "pages/let-stable-jsonld.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  let mime = "text/javascript";
+  return <script is:inline type={mime}>await Promise.resolve();</script>;
+})()}`,
+      "pages/let-stable-classic.astro",
+    ),
+  ).toEqual([{ file: "pages/let-stable-classic.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  let mime = "application/ld+json";
+  function bump() { mime = "text/javascript"; }
+  return <script is:inline type={mime}>const n: number = 1;</script>;
+})()}`,
+      "pages/let-nested-write.astro",
+    ),
+  ).toEqual([{ file: "pages/let-nested-write.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  let mime = "application/ld+json";
+  function bump(mime) { mime = "text/javascript"; }
+  return <script is:inline type={mime}>${json}</script>;
+})()}`,
+      "pages/let-nested-param.astro",
+    ),
+  ).toEqual([]);
 });
 
 test("scanAstroSource treats a preceding spread type as unknown instead of skipping", () => {

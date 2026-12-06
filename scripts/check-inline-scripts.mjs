@@ -385,8 +385,113 @@ function parsesAsJavaScript(source, mode) {
   return acornParses(source, mode);
 }
 
-/** @param {unknown} stmt @param {Map<string, Binding>} bindings */
-function applyVarDecl(stmt, bindings) {
+/** @param {unknown} stmt @param {Set<string>} names */
+function addDeclaredNames(stmt, names) {
+  if (!stmt || typeof stmt !== "object" || !("type" in stmt)) return;
+  if (stmt.type === "VariableDeclaration") {
+    if (stmt.kind === "var") return;
+    const declarations = "declarations" in stmt ? stmt.declarations : null;
+    if (!Array.isArray(declarations)) return;
+    for (const decl of declarations) {
+      if (decl && typeof decl === "object") {
+        collectBindingNames("id" in decl ? decl.id : undefined, names);
+      }
+    }
+    return;
+  }
+  if ((stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") && "id" in stmt) {
+    collectBindingNames(stmt.id, names);
+  }
+}
+
+/**
+ * Names assigned in `node` that are not shadowed by a nested binding.
+ * `shadowThisBlock` is false for the block whose own `let`/`var` we are
+ * classifying: writes to those names must be visible. Nested blocks and
+ * functions still hide their own declarations.
+ *
+ * @param {unknown} node
+ * @param {Set<string>} written
+ * @param {Set<string>} shadowed
+ * @param {boolean} [shadowThisBlock]
+ */
+function collectWrites(node, written, shadowed, shadowThisBlock = true) {
+  if (node === null || typeof node !== "object" || !("type" in node)) return;
+  const isFn =
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionExpression" ||
+    node.type === "FunctionDeclaration";
+  if (isFn) {
+    const next = new Set(shadowed);
+    if ("id" in node) collectBindingNames(node.id, next);
+    const params = "params" in node && Array.isArray(node.params) ? node.params : [];
+    for (const param of params) collectBindingNames(param, next);
+    for (const param of params) collectWrites(param, written, next);
+    collectWrites("body" in node ? node.body : undefined, written, next);
+    return;
+  }
+  if (node.type === "BlockStatement" && "body" in node && Array.isArray(node.body)) {
+    const next = new Set(shadowed);
+    if (shadowThisBlock) {
+      for (const stmt of node.body) addDeclaredNames(stmt, next);
+    }
+    for (const stmt of node.body) collectWrites(stmt, written, next);
+    return;
+  }
+  if (node.type === "CatchClause") {
+    const next = new Set(shadowed);
+    collectBindingNames("param" in node ? node.param : undefined, next);
+    collectWrites("body" in node ? node.body : undefined, written, next);
+    return;
+  }
+  if (
+    node.type === "ForStatement" ||
+    node.type === "ForInStatement" ||
+    node.type === "ForOfStatement"
+  ) {
+    const next = new Set(shadowed);
+    const header = node.type === "ForStatement" ? node.init : node.left;
+    if (header && typeof header === "object" && header.type === "VariableDeclaration") {
+      addDeclaredNames(header, next);
+    } else {
+      const names = new Set();
+      collectBindingNames(header, names);
+      for (const name of names) {
+        if (!shadowed.has(name)) written.add(name);
+      }
+    }
+    for (const value of Object.values(node)) {
+      if (value === header) continue;
+      collectWrites(value, written, next);
+    }
+    collectWrites(header, written, next);
+    return;
+  }
+  if (node.type === "AssignmentExpression" && "left" in node) {
+    const names = new Set();
+    collectBindingNames(node.left, names);
+    for (const name of names) {
+      if (!shadowed.has(name)) written.add(name);
+    }
+  }
+  if (node.type === "UpdateExpression" && "argument" in node) {
+    const names = new Set();
+    collectBindingNames(node.argument, names);
+    for (const name of names) {
+      if (!shadowed.has(name)) written.add(name);
+    }
+  }
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) {
+      for (const item of value) collectWrites(item, written, shadowed);
+    } else {
+      collectWrites(value, written, shadowed);
+    }
+  }
+}
+
+/** @param {unknown} stmt @param {Map<string, Binding>} bindings @param {Set<string>} written */
+function applyVarDecl(stmt, bindings, written) {
   if (!stmt || typeof stmt !== "object" || stmt.type !== "VariableDeclaration") return;
   const declarations = "declarations" in stmt ? stmt.declarations : null;
   if (!Array.isArray(declarations)) return;
@@ -395,15 +500,15 @@ function applyVarDecl(stmt, bindings) {
     if (!decl || typeof decl !== "object") continue;
     const names = new Set();
     collectBindingNames("id" in decl ? decl.id : undefined, names);
+    const id = "id" in decl ? decl.id : undefined;
+    const init = "init" in decl ? decl.init : undefined;
+    const identifier = names.size === 1 && id && typeof id === "object" && id.type === "Identifier";
+    const reassigned =
+      !immutable && identifier && typeof id.name === "string" && written.has(id.name);
     /** @type {Binding} */
     const binding =
-      immutable &&
-      names.size === 1 &&
-      "id" in decl &&
-      decl.id &&
-      typeof decl.id === "object" &&
-      decl.id.type === "Identifier"
-        ? resolvedTypeNode("init" in decl ? decl.init : undefined, bindings, false)
+      identifier && init != null && !reassigned
+        ? resolvedTypeNode(init, bindings, false)
         : { kind: "unknown" };
     for (const name of names) bindings.set(name, binding);
   }
@@ -438,9 +543,11 @@ function walkAst(node, bindings, visit) {
     Array.isArray(node.body)
   ) {
     const blockBindings = childBindings === bindings ? new Map(bindings) : childBindings;
+    const written = new Set();
+    collectWrites(node, written, new Set(), false);
     for (const stmt of node.body) {
       walkAst(stmt, blockBindings, visit);
-      applyVarDecl(stmt, blockBindings);
+      applyVarDecl(stmt, blockBindings, written);
     }
     for (const [key, value] of Object.entries(node)) {
       if (key === "body") continue;
