@@ -2,8 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { builtInSet, lint } from "@lawlint/core";
+import { renderIndex, renderRule } from "../scripts/generate-rule-docs";
 import { SAMPLE } from "../src/components/LawlintPlayground";
-import { bareRuleId, builtInRuleIds, parseRuleDoc, ruleDocHref } from "../src/lib/rules";
+import {
+  bareRuleId,
+  builtInRuleDocs,
+  builtInRuleIds,
+  parseRuleDoc,
+  ruleDocHref,
+} from "../src/lib/rules";
 
 const RULES_DIR = resolve(import.meta.dirname, "../../../crates/lawlint-core/builtin/rules");
 
@@ -39,9 +46,18 @@ Check every sentence carefully.
     expect(doc.flagExamples).toEqual(["Flag one.", "Flag two.", "Flag three."]);
     expect(doc.passExamples).toEqual(["Pass one.", "Pass two.", "Pass three."]);
     expect(doc.body).toBe("Check every sentence carefully.");
+
+    const index = renderIndex([doc]);
+    const ruleRows = index.split("\n").filter((line) => line.startsWith("| [`custom-rule`]"));
+    expect(ruleRows).toEqual([
+      "| [`custom-rule`](/docs/rules/custom-rule) | Flags multi-line folded descriptions cleanly. | `inferential` | `suggestion` |",
+    ]);
+
+    const page = renderRule(doc);
+    expect(page).toContain('description: "Flags multi-line folded descriptions cleanly."\n');
   });
 
-  test("builtInRuleIds is cwd-independent and matches every built-in rule id", () => {
+  test("builtInRuleDocs and builtInRuleIds share one cwd-independent @lawlint/core snapshot", () => {
     const fromFiles = readdirSync(RULES_DIR)
       .filter((file) => file.endsWith(".md"))
       .map((file) => parseRuleDoc(file, readFileSync(join(RULES_DIR, file), "utf-8")).id)
@@ -50,7 +66,10 @@ Check every sentence carefully.
     const prevCwd = process.cwd();
     try {
       process.chdir("/");
-      expect(builtInRuleIds()).toEqual(fromFiles);
+      const docIds = builtInRuleDocs().map((doc) => doc.id);
+      const redirectIds = builtInRuleIds();
+      expect(docIds).toEqual(redirectIds);
+      expect(redirectIds).toEqual(fromFiles);
     } finally {
       process.chdir(prevCwd);
     }

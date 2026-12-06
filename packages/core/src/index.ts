@@ -48,7 +48,7 @@ export type { PatternDef, RuleDef } from "./loader";
 export { remediationPrompt } from "./prompt";
 export type { PromptSource } from "./prompt";
 export { InvalidRegexError, compileRustRegex, translateRustRegex } from "./regex";
-export { RuleSet } from "./registry";
+export { RuleSet, builtInRuleSources } from "./registry";
 export type { Interests, Report, Rule, RuleExample, RuleMeta } from "./rule";
 export { Ctx } from "./rule";
 export type {

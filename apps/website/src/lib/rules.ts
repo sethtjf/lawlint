@@ -5,6 +5,7 @@ import {
   type Scope,
   type Severity,
   type Tier,
+  builtInRuleSources,
   builtInSet,
   parseRule,
 } from "@lawlint/core";
@@ -40,6 +41,12 @@ export function builtInRuleIds(): string[] {
     .metas()
     .map((meta) => bareRuleId(meta.id))
     .sort((a, b) => a.localeCompare(b));
+}
+
+export function builtInRuleDocs(): RuleDoc[] {
+  return builtInRuleSources()
+    .map(([file, markdown]) => parseRuleDoc(file, markdown))
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 function stripSurroundingQuotes(value: string): string {
