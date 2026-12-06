@@ -13,15 +13,24 @@ describe("isInlineScript", () => {
 describe("forbiddenHits", () => {
   test("flags the download-page failure mode", () => {
     expect(forbiddenHits("document.querySelector<HTMLButtonElement>('#os')")).toEqual([
-      "querySelector-generic",
-      "element-generic",
+      "invalid-javascript",
     ]);
-    expect(forbiddenHits("type UserAgentData = { platform: string };")).toEqual(["type-alias"]);
-    expect(forbiddenHits("const nav = window.navigator as Navigator;")).toEqual(["as-type"]);
+    expect(forbiddenHits("type UserAgentData = { platform: string };")).toEqual([
+      "invalid-javascript",
+    ]);
+    expect(forbiddenHits("const nav = window.navigator as Navigator;")).toEqual([
+      "invalid-javascript",
+    ]);
   });
 
-  test("allows plain JavaScript", () => {
+  test("flags type annotations", () => {
+    expect(forbiddenHits("const target: string = to;")).toEqual(["invalid-javascript"]);
+  });
+
+  test("allows plain JavaScript, including the word type in a string", () => {
     expect(forbiddenHits("window.location.replace(to);")).toEqual([]);
+    expect(forbiddenHits('console.info("Redirect type selected");')).toEqual([]);
+    expect(forbiddenHits("if (width < 640 && height > 480) {}")).toEqual([]);
   });
 });
 
@@ -47,7 +56,6 @@ test("scanAstroSource flags TypeScript in define:vars", () => {
 </script>
 `;
   expect(scanAstroSource(source, "pages/bad.astro")).toEqual([
-    { file: "pages/bad.astro", id: "querySelector-generic" },
-    { file: "pages/bad.astro", id: "element-generic" },
+    { file: "pages/bad.astro", id: "invalid-javascript" },
   ]);
 });

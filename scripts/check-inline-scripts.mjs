@@ -3,22 +3,23 @@
  * Astro `is:inline` / `define:vars` scripts are emitted verbatim. TypeScript
  * syntax in those bodies is a browser SyntaxError, and the script never runs.
  * This scan is the check that `bun run build` / `typecheck` cannot do.
+ *
+ * Bodies are parsed as classic scripts with acorn (not Bun's vm.Script, which
+ * accepts TypeScript). A string that mentions "type" is fine; a type
+ * annotation is not. `foo<T>(x)` parses as `(foo < T) > (x)` and is flagged
+ * too — that is the download-page failure mode, and it is not a querySelector
+ * call at runtime.
  */
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as acorn from "acorn";
+import { lastPathSegment } from "./check-comment-budget.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const FORBIDDEN = [
-  { id: "querySelector-generic", re: /querySelector\s*</ },
-  { id: "type-alias", re: /\btype\s+[A-Za-z_$]/ },
-  { id: "interface", re: /\binterface\s+[A-Za-z_$]/ },
-  { id: "as-type", re: /\bas\s+[A-Z]/ },
-  { id: "satisfies", re: /\bsatisfies\s+/ },
-  { id: "element-generic", re: /<[A-Z][A-Za-z0-9_]*Element\s*>/ },
-];
+const SKIP_DIR = new Set(["node_modules", "dist", ".blume", "generated"]);
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/g;
 
@@ -27,14 +28,59 @@ export function isInlineScript(attrs) {
   return /\bis:inline\b/.test(attrs) || /\bdefine:vars\b/.test(attrs);
 }
 
+/** @param {unknown} node */
+function looksLikeTsGeneric(node) {
+  return (
+    node !== null &&
+    typeof node === "object" &&
+    "type" in node &&
+    node.type === "BinaryExpression" &&
+    "operator" in node &&
+    node.operator === ">" &&
+    "left" in node &&
+    looksLikeLt(node.left)
+  );
+}
+
+/** @param {unknown} node */
+function looksLikeLt(node) {
+  return (
+    node !== null &&
+    typeof node === "object" &&
+    "type" in node &&
+    node.type === "BinaryExpression" &&
+    "operator" in node &&
+    node.operator === "<"
+  );
+}
+
+/** @param {unknown} node @param {(n: object) => void} visit */
+function walkAst(node, visit) {
+  if (node === null || typeof node !== "object") return;
+  if ("type" in node && typeof node.type === "string") visit(node);
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) {
+      for (const item of value) walkAst(item, visit);
+    } else {
+      walkAst(value, visit);
+    }
+  }
+}
+
 /** @param {string} body */
 export function forbiddenHits(body) {
-  /** @type {string[]} */
-  const hits = [];
-  for (const { id, re } of FORBIDDEN) {
-    if (re.test(body)) hits.push(id);
+  const source = body.trim();
+  if (source.length === 0) return [];
+  try {
+    const ast = acorn.parse(source, { ecmaVersion: "latest", sourceType: "script" });
+    let generic = false;
+    walkAst(ast, (node) => {
+      if (looksLikeTsGeneric(node)) generic = true;
+    });
+    return generic ? ["invalid-javascript"] : [];
+  } catch {
+    return ["invalid-javascript"];
   }
-  return hits;
 }
 
 /** @param {string} source @param {string} file */
@@ -59,10 +105,7 @@ function walkAstro(abs, files) {
     return;
   }
   if (!st.isDirectory()) return;
-  const name = abs.split("/").pop();
-  if (name === "node_modules" || name === "dist" || name === ".blume" || name === "generated") {
-    return;
-  }
+  if (SKIP_DIR.has(lastPathSegment(abs))) return;
   for (const entry of readdirSync(abs)) {
     walkAstro(join(abs, entry), files);
   }

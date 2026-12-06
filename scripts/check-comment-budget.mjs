@@ -50,6 +50,12 @@ export function countCommentsInSource(source) {
   return count;
 }
 
+/** Last path segment, using either slash style so Windows skip dirs still match. */
+export function lastPathSegment(abs) {
+  const parts = abs.split(/[/\\]/).filter(Boolean);
+  return parts[parts.length - 1] ?? "";
+}
+
 function walk(abs, files) {
   const st = statSync(abs);
   if (st.isFile()) {
@@ -59,8 +65,7 @@ function walk(abs, files) {
     return;
   }
   if (!st.isDirectory()) return;
-  const name = abs.split("/").pop();
-  if (SKIP_DIR.has(name)) return;
+  if (SKIP_DIR.has(lastPathSegment(abs))) return;
   for (const entry of readdirSync(abs)) {
     walk(join(abs, entry), files);
   }
