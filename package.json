@@ -16,7 +16,7 @@
     "check:commits": "bun run scripts/check-commit-messages.mjs",
     "lint": "bunx biome check apps/website packages/core packages/docx scripts",
     "typecheck": "bunx tsc --noEmit -p apps/website/tsconfig.json && bunx tsc --noEmit -p packages/core/tsconfig.json && bunx tsc --noEmit -p packages/docx/tsconfig.json",
-    "test:ts": "bun test --cwd packages/core && bun test --cwd packages/docx && bun test scripts",
+    "test:ts": "bun test --cwd packages/core && bun test --cwd packages/docx && bun test --cwd apps/website && bun test scripts",
     "check:comments": "bun run scripts/check-comment-budget.mjs",
     "check:inline-scripts": "bun run scripts/check-inline-scripts.mjs",
     "check:agent": "bun run check:comments && bun run check:inline-scripts",

@@ -62,6 +62,15 @@ function buildMeta(pkg: string, def: RuleDef): RuleMeta {
   return meta;
 }
 
+export function builtInRuleSources(): Array<[string, string]> {
+  const entries: Array<[string, string]> = [];
+  for (const name of Object.keys(BUILTIN_FILES).sort()) {
+    if (!name.startsWith("rules/") || !name.endsWith(".md")) continue;
+    entries.push([`builtin/${name}`, BUILTIN_FILES[name]]);
+  }
+  return entries;
+}
+
 export class RuleSet {
   private readonly defs: [RuleMeta, RuleDef, string][] = [];
   private aliases = new Map<string, string>();
@@ -85,11 +94,10 @@ export class RuleSet {
     if (manifestText === undefined)
       throw LoadError.io("builtin/style.yaml", "embedded file not found");
     const manifest = loader.parseManifest("builtin/style.yaml", manifestText);
-    const rules: [string, RuleDef][] = [];
-    for (const name of Object.keys(BUILTIN_FILES).sort()) {
-      if (!name.startsWith("rules/") || !name.endsWith(".md")) continue;
-      rules.push([`builtin/${name}`, loader.parseRule(`builtin/${name}`, BUILTIN_FILES[name])]);
-    }
+    const rules: [string, RuleDef][] = builtInRuleSources().map(([file, markdown]) => [
+      file,
+      loader.parseRule(file, markdown),
+    ]);
     return RuleSet.fromParts(manifest, rules);
   }
 
