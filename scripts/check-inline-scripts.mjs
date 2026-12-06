@@ -212,6 +212,35 @@ function collectBindingNames(node, names) {
 }
 
 /**
+ * True when a JSX spread might emit a `type` attribute. Static object
+ * literals whose keys cannot include `type` are ignored so an `{id}` spread
+ * does not hide a later JSON-LD type. Computed keys, nested spreads, and
+ * non-literal arguments stay unknown.
+ *
+ * @param {unknown} attr
+ */
+function spreadCanSetType(attr) {
+  if (!attr || typeof attr !== "object" || attr.type !== "JSXSpreadAttribute") return false;
+  const arg = unwrapExpr("argument" in attr ? attr.argument : undefined);
+  if (!arg || typeof arg !== "object" || arg.type !== "ObjectExpression") return true;
+  if (!Array.isArray(arg.properties)) return true;
+  for (const prop of arg.properties) {
+    if (!prop || typeof prop !== "object") return true;
+    if (prop.type === "SpreadElement") return true;
+    if (prop.type !== "Property") return true;
+    if ("computed" in prop && prop.computed) return true;
+    const key = "key" in prop ? prop.key : undefined;
+    if (!key || typeof key !== "object") return true;
+    let name;
+    if (key.type === "Identifier" && typeof key.name === "string") name = key.name;
+    else if (key.type === "Literal" && typeof key.value === "string") name = key.value;
+    else return true;
+    if (name.toLowerCase() === "type") return true;
+  }
+  return false;
+}
+
+/**
  * @param {unknown[]} attributes
  * @param {Map<string, string>} bindings
  * @param {Set<string>} shadowed
@@ -224,9 +253,7 @@ function scriptTypeEssence(attributes, bindings, shadowed) {
   // explicit type must not skip the check. Spreads after `type` cannot override.
   for (let i = 0; i < typeIndex; i++) {
     const attr = attributes[i];
-    if (attr && typeof attr === "object" && attr.type === "JSXSpreadAttribute") {
-      return undefined;
-    }
+    if (spreadCanSetType(attr)) return undefined;
   }
   const typeAttr = attributes[typeIndex];
   if (!typeAttr || typeof typeAttr !== "object") return "";
@@ -258,6 +285,41 @@ function scriptTypeEssence(attributes, bindings, shadowed) {
 export function isExecutableJsType(essence) {
   if (essence === undefined) return true;
   return JS_SCRIPT_TYPES.has(essence);
+}
+
+/**
+ * @param {string} source
+ * @param {"script" | "module"} sourceType
+ */
+function acornParses(source, sourceType) {
+  try {
+    acorn.parse(source, { ecmaVersion: "latest", sourceType });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Unknown MIME types are not proven classic scripts. Accept JS that parses
+ * as either a classic script or a module; keep a single mode when known.
+ *
+ * @param {string | undefined} essence
+ * @param {string} attrs
+ * @returns {"script" | "module" | "unknown"}
+ */
+function jsParseMode(essence, attrs) {
+  if (essence === undefined) return "unknown";
+  return essence === "module" || isModuleScript(attrs) ? "module" : "script";
+}
+
+/**
+ * @param {string} source
+ * @param {"script" | "module" | "unknown"} mode
+ */
+function parsesAsJavaScript(source, mode) {
+  if (mode === "unknown") return acornParses(source, "script") || acornParses(source, "module");
+  return acornParses(source, mode);
 }
 
 /**
@@ -388,12 +450,7 @@ export function scanAstroSource(source, file = "input.astro") {
     }
     const trimmed = body.trim();
     if (trimmed.length === 0) continue;
-    try {
-      acorn.parse(trimmed, {
-        ecmaVersion: "latest",
-        sourceType: essence === "module" || isModuleScript(attrs) ? "module" : "script",
-      });
-    } catch {
+    if (!parsesAsJavaScript(trimmed, jsParseMode(essence, attrs))) {
       findings.push({ file, id: "invalid-javascript" });
     }
   }

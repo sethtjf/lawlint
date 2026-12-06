@@ -259,6 +259,15 @@ const scriptType = "application/ld+json";
   expect(
     scanAstroSource(
       `---
+const scriptType = "module";
+---
+{[scriptType].map(scriptType => <script is:inline type={scriptType}>export const ready = true;</script>)}`,
+      "pages/shadowed-module.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `---
 const JSON_LD_TYPE = "application/ld+json";
 ---
 {items.map(item => <script is:inline type={JSON_LD_TYPE}>${json}</script>)}`,
@@ -275,6 +284,12 @@ test("scanAstroSource treats a preceding spread type as unknown instead of skipp
       "pages/spread-before.astro",
     ),
   ).toEqual([{ file: "pages/spread-before.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline {...{id: "schema"}} type="application/ld+json">${json}</script>`,
+      "pages/spread-id-only.astro",
+    ),
+  ).toEqual([]);
   // HTML keeps the first `type`, so a later spread does not override JSON-LD.
   expect(
     scanAstroSource(
