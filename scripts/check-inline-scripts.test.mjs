@@ -78,6 +78,24 @@ test("extractScriptTags keeps define:vars comparisons inside the attribute", () 
   ]);
 });
 
+test("extractScriptTags keeps going after a template-literal apostrophe in define:vars", () => {
+  const source = `
+<p>İstanbul</p>
+<script is:inline define:vars={{ label: \`You're being redirected\` }}>
+  window.location.replace(to);
+</script>
+<script is:inline>
+  const count: number = 1;
+</script>
+`;
+  const tags = extractScriptTags(source);
+  expect(tags).toHaveLength(2);
+  expect(tags[1]?.body).toContain("const count: number = 1;");
+  expect(scanAstroSource(source, "pages/tr.astro")).toEqual([
+    { file: "pages/tr.astro", id: "invalid-javascript" },
+  ]);
+});
+
 test("scanAstroSource ignores processed (non-inline) scripts", () => {
   const source = `
 ---

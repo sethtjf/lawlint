@@ -32,38 +32,129 @@ export function isModuleScript(attrs) {
   return /\btype\s*=\s*(?:["']module["']|module\b)/i.test(attrs);
 }
 
+/** ASCII-only so `İ`.toLowerCase() cannot lengthen the string and shift offsets. */
+function asciiLower(source) {
+  return source.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+/** @param {string} source @param {number} start */
+function skipQuoted(source, start) {
+  const q = source[start];
+  let i = start + 1;
+  while (i < source.length) {
+    if (source[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (source[i] === q) return i + 1;
+    i += 1;
+  }
+  return source.length;
+}
+
+/** @param {string} source @param {number} i */
+function skipLineComment(source, i) {
+  const nl = source.indexOf("\n", i);
+  return nl === -1 ? source.length : nl + 1;
+}
+
+/** @param {string} source @param {number} i */
+function skipBlockComment(source, i) {
+  const end = source.indexOf("*/", i + 2);
+  return end === -1 ? source.length : end + 2;
+}
+
+/** @param {string} source @param {number} start */
+function skipTemplate(source, start) {
+  let i = start + 1;
+  while (i < source.length) {
+    if (source[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (source[i] === "`") return i + 1;
+    if (source[i] === "$" && source[i + 1] === "{") {
+      i = skipJs(source, i + 2, 1);
+      continue;
+    }
+    i += 1;
+  }
+  return source.length;
+}
+
 /**
- * Index of the `>` that closes an opening tag, skipping quoted values and
- * `{…}` / `{{…}}` expressions (Astro `define:vars`).
+ * Walk JS until `brace` reaches 0 (for `${…}` and `{…}` in attributes).
+ * @param {string} source
+ * @param {number} start
+ * @param {number} startBrace
+ */
+function skipJs(source, start, startBrace) {
+  let i = start;
+  let brace = startBrace;
+  while (i < source.length && brace > 0) {
+    const c = source[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(source, i);
+      continue;
+    }
+    if (c === "`") {
+      i = skipTemplate(source, i);
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "/") {
+      i = skipLineComment(source, i);
+      continue;
+    }
+    if (c === "/" && source[i + 1] === "*") {
+      i = skipBlockComment(source, i);
+      continue;
+    }
+    if (c === "{") brace += 1;
+    else if (c === "}") brace -= 1;
+    i += 1;
+  }
+  return i;
+}
+
+/**
+ * Index of the `>` that closes an opening tag, skipping quoted values,
+ * template literals, and `{…}` / `{{…}}` expressions (Astro `define:vars`).
  * @param {string} source
  * @param {number} from
  */
 export function findOpenTagEnd(source, from) {
-  let quote = /** @type {string | null} */ (null);
   let brace = 0;
-  for (let i = from; i < source.length; i++) {
+  let i = from;
+  while (i < source.length) {
     const c = source[i];
-    if (quote) {
-      if (c === "\\" && i + 1 < source.length) {
-        i += 1;
-        continue;
-      }
-      if (c === quote) quote = null;
+    if (c === '"' || c === "'") {
+      i = skipQuoted(source, i);
       continue;
     }
-    if (c === '"' || c === "'") {
-      quote = c;
+    if (c === "`") {
+      i = skipTemplate(source, i);
+      continue;
+    }
+    if (brace > 0 && c === "/" && source[i + 1] === "/") {
+      i = skipLineComment(source, i);
+      continue;
+    }
+    if (brace > 0 && c === "/" && source[i + 1] === "*") {
+      i = skipBlockComment(source, i);
       continue;
     }
     if (c === "{") {
       brace += 1;
+      i += 1;
       continue;
     }
     if (c === "}" && brace > 0) {
       brace -= 1;
+      i += 1;
       continue;
     }
     if (c === ">" && brace === 0) return i;
+    i += 1;
   }
   return -1;
 }
@@ -74,7 +165,7 @@ export function findOpenTagEnd(source, from) {
  */
 export function extractScriptTags(source) {
   const tags = [];
-  const lower = source.toLowerCase();
+  const lower = asciiLower(source);
   let i = 0;
   while (i < source.length) {
     const start = lower.indexOf("<script", i);
