@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { forbiddenHits, isInlineScript, scanAstroSource } from "./check-inline-scripts.mjs";
+import {
+  extractScriptTags,
+  forbiddenHits,
+  isInlineScript,
+  isModuleScript,
+  scanAstroSource,
+} from "./check-inline-scripts.mjs";
 
 describe("isInlineScript", () => {
   test("matches define:vars and is:inline", () => {
@@ -8,6 +14,12 @@ describe("isInlineScript", () => {
     expect(isInlineScript(" define:vars={{ to }}")).toBe(true);
     expect(isInlineScript("")).toBe(false);
   });
+});
+
+test("isModuleScript reads the type attribute", () => {
+  expect(isModuleScript(' is:inline type="module"')).toBe(true);
+  expect(isModuleScript(" is:inline type=module")).toBe(true);
+  expect(isModuleScript(" is:inline")).toBe(false);
 });
 
 describe("forbiddenHits", () => {
@@ -27,11 +39,43 @@ describe("forbiddenHits", () => {
     expect(forbiddenHits("const target: string = to;")).toEqual(["invalid-javascript"]);
   });
 
+  test("flags union type arguments on calls", () => {
+    expect(
+      forbiddenHits('document.querySelector<HTMLButtonElement | HTMLAnchorElement>("#os")'),
+    ).toEqual(["invalid-javascript"]);
+  });
+
   test("allows plain JavaScript, including the word type in a string", () => {
     expect(forbiddenHits("window.location.replace(to);")).toEqual([]);
     expect(forbiddenHits('console.info("Redirect type selected");')).toEqual([]);
     expect(forbiddenHits("if (width < 640 && height > 480) {}")).toEqual([]);
   });
+
+  test("allows import and export in modules, not in classic scripts", () => {
+    expect(forbiddenHits("export const ready = true;", "module")).toEqual([]);
+    expect(forbiddenHits('import { ready } from "./ready.js";', "module")).toEqual([]);
+    expect(forbiddenHits("export const ready = true;")).toEqual(["invalid-javascript"]);
+  });
+
+  test("still rejects TypeScript in a module", () => {
+    expect(forbiddenHits("export const ready: boolean = true;", "module")).toEqual([
+      "invalid-javascript",
+    ]);
+  });
+});
+
+test("extractScriptTags keeps define:vars comparisons inside the attribute", () => {
+  const source = `
+<script is:inline define:vars={{ to, isLong: to.length > 10 }}>
+  window.location.replace(to);
+</script>
+`;
+  expect(extractScriptTags(source)).toEqual([
+    {
+      attrs: "is:inline define:vars={{ to, isLong: to.length > 10 }}",
+      body: "\n  window.location.replace(to);\n",
+    },
+  ]);
 });
 
 test("scanAstroSource ignores processed (non-inline) scripts", () => {
@@ -58,4 +102,28 @@ test("scanAstroSource flags TypeScript in define:vars", () => {
   expect(scanAstroSource(source, "pages/bad.astro")).toEqual([
     { file: "pages/bad.astro", id: "invalid-javascript" },
   ]);
+});
+
+test("scanAstroSource allows a comparison inside define:vars", () => {
+  const source = `
+<script is:inline define:vars={{ to, isLong: to.length > 10 }}>
+  window.location.replace(to);
+</script>
+`;
+  expect(scanAstroSource(source, "pages/redirect.astro")).toEqual([]);
+});
+
+test("scanAstroSource allows inline modules and still rejects TypeScript", () => {
+  expect(
+    scanAstroSource(
+      `<script is:inline type="module">export const ready = true;</script>`,
+      "pages/mod.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type="module">export const ready: boolean = true;</script>`,
+      "pages/mod.astro",
+    ),
+  ).toEqual([{ file: "pages/mod.astro", id: "invalid-javascript" }]);
 });

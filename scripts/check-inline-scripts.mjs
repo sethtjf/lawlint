@@ -4,80 +4,169 @@
  * syntax in those bodies is a browser SyntaxError, and the script never runs.
  * This scan is the check that `bun run build` / `typecheck` cannot do.
  *
- * Bodies are parsed as classic scripts with acorn (not Bun's vm.Script, which
- * accepts TypeScript). A string that mentions "type" is fine; a type
- * annotation is not. `foo<T>(x)` parses as `(foo < T) > (x)` and is flagged
- * too — that is the download-page failure mode, and it is not a querySelector
- * call at runtime.
+ * Script tags are split with quote/brace-aware scanning so `>` inside
+ * `define:vars={{ … }}` is not treated as the end of the opening tag.
+ * Bodies are checked with the TypeScript AST for type-only syntax, then
+ * parsed with acorn as classic scripts or modules (`type="module"`).
+ * Bun's vm.Script is not used: it accepts TypeScript.
  */
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as acorn from "acorn";
+import ts from "typescript";
 import { lastPathSegment } from "./check-comment-budget.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const SKIP_DIR = new Set(["node_modules", "dist", ".blume", "generated"]);
 
-const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/g;
-
 /** @param {string} attrs */
 export function isInlineScript(attrs) {
   return /\bis:inline\b/.test(attrs) || /\bdefine:vars\b/.test(attrs);
 }
 
-/** @param {unknown} node */
-function looksLikeTsGeneric(node) {
-  return (
-    node !== null &&
-    typeof node === "object" &&
-    "type" in node &&
-    node.type === "BinaryExpression" &&
-    "operator" in node &&
-    node.operator === ">" &&
-    "left" in node &&
-    looksLikeLt(node.left)
-  );
+/** @param {string} attrs */
+export function isModuleScript(attrs) {
+  return /\btype\s*=\s*(?:["']module["']|module\b)/i.test(attrs);
 }
 
-/** @param {unknown} node */
-function looksLikeLt(node) {
-  return (
-    node !== null &&
-    typeof node === "object" &&
-    "type" in node &&
-    node.type === "BinaryExpression" &&
-    "operator" in node &&
-    node.operator === "<"
-  );
-}
-
-/** @param {unknown} node @param {(n: object) => void} visit */
-function walkAst(node, visit) {
-  if (node === null || typeof node !== "object") return;
-  if ("type" in node && typeof node.type === "string") visit(node);
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) {
-      for (const item of value) walkAst(item, visit);
-    } else {
-      walkAst(value, visit);
+/**
+ * Index of the `>` that closes an opening tag, skipping quoted values and
+ * `{…}` / `{{…}}` expressions (Astro `define:vars`).
+ * @param {string} source
+ * @param {number} from
+ */
+export function findOpenTagEnd(source, from) {
+  let quote = /** @type {string | null} */ (null);
+  let brace = 0;
+  for (let i = from; i < source.length; i++) {
+    const c = source[i];
+    if (quote) {
+      if (c === "\\" && i + 1 < source.length) {
+        i += 1;
+        continue;
+      }
+      if (c === quote) quote = null;
+      continue;
     }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === "{") {
+      brace += 1;
+      continue;
+    }
+    if (c === "}" && brace > 0) {
+      brace -= 1;
+      continue;
+    }
+    if (c === ">" && brace === 0) return i;
   }
+  return -1;
 }
 
-/** @param {string} body */
-export function forbiddenHits(body) {
+/**
+ * @param {string} source
+ * @returns {{ attrs: string, body: string }[]}
+ */
+export function extractScriptTags(source) {
+  const tags = [];
+  const lower = source.toLowerCase();
+  let i = 0;
+  while (i < source.length) {
+    const start = lower.indexOf("<script", i);
+    if (start === -1) break;
+    const after = start + "<script".length;
+    const boundary = source[after];
+    if (boundary !== undefined && !/[\s/>]/.test(boundary)) {
+      i = after;
+      continue;
+    }
+    const openEnd = findOpenTagEnd(source, after);
+    if (openEnd === -1) break;
+    const close = lower.indexOf("</script>", openEnd + 1);
+    if (close === -1) break;
+    tags.push({
+      attrs: source.slice(after, openEnd).trim(),
+      body: source.slice(openEnd + 1, close),
+    });
+    i = close + "</script>".length;
+  }
+  return tags;
+}
+
+/** @param {ts.Node} node */
+function isTypeScriptOnly(node) {
+  switch (node.kind) {
+    case ts.SyntaxKind.TypeAliasDeclaration:
+    case ts.SyntaxKind.InterfaceDeclaration:
+    case ts.SyntaxKind.EnumDeclaration:
+    case ts.SyntaxKind.ModuleDeclaration:
+    case ts.SyntaxKind.ImportEqualsDeclaration:
+    case ts.SyntaxKind.AsExpression:
+    case ts.SyntaxKind.TypeAssertionExpression:
+    case ts.SyntaxKind.SatisfiesExpression:
+    case ts.SyntaxKind.NonNullExpression:
+    case ts.SyntaxKind.TypeParameter:
+      return true;
+    default:
+      break;
+  }
+  if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) {
+    return true;
+  }
+  if ("type" in node && node.type && ts.isTypeNode(/** @type {ts.TypeNode} */ (node.type))) {
+    return true;
+  }
+  if (
+    "typeArguments" in node &&
+    Array.isArray(node.typeArguments) &&
+    node.typeArguments.length > 0
+  ) {
+    return true;
+  }
+  if (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) return true;
+  if (ts.isExportDeclaration(node) && node.isTypeOnly) return true;
+  return false;
+}
+
+/** @param {string} source */
+export function hasTypeScriptOnlySyntax(source) {
+  const sf = ts.createSourceFile(
+    "inline.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  let found = false;
+  /** @param {ts.Node} node */
+  const visit = (node) => {
+    if (found) return;
+    if (isTypeScriptOnly(node)) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+/**
+ * @param {string} body
+ * @param {"script" | "module"} [sourceType]
+ */
+export function forbiddenHits(body, sourceType = "script") {
   const source = body.trim();
   if (source.length === 0) return [];
+  if (hasTypeScriptOnlySyntax(source)) return ["invalid-javascript"];
   try {
-    const ast = acorn.parse(source, { ecmaVersion: "latest", sourceType: "script" });
-    let generic = false;
-    walkAst(ast, (node) => {
-      if (looksLikeTsGeneric(node)) generic = true;
-    });
-    return generic ? ["invalid-javascript"] : [];
+    acorn.parse(source, { ecmaVersion: "latest", sourceType });
+    return [];
   } catch {
     return ["invalid-javascript"];
   }
@@ -87,11 +176,10 @@ export function forbiddenHits(body) {
 export function scanAstroSource(source, file = "input.astro") {
   /** @type {{ file: string, id: string }[]} */
   const findings = [];
-  for (const match of source.matchAll(SCRIPT_RE)) {
-    const attrs = match[1] ?? "";
-    const body = match[2] ?? "";
+  for (const { attrs, body } of extractScriptTags(source)) {
     if (!isInlineScript(attrs)) continue;
-    for (const id of forbiddenHits(body)) {
+    const sourceType = isModuleScript(attrs) ? "module" : "script";
+    for (const id of forbiddenHits(body, sourceType)) {
       findings.push({ file, id });
     }
   }
