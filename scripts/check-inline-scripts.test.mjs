@@ -343,6 +343,52 @@ const scriptType = "application/ld+json";
       "pages/let-nested-param.astro",
     ),
   ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  let mime = "application/ld+json";
+  for (const mime of ["text/javascript"]) {
+    return <script is:inline type={mime}>const n: number = 1;</script>;
+  }
+})()}`,
+      "pages/for-of-shadow.astro",
+    ),
+  ).toEqual([{ file: "pages/for-of-shadow.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  let mime = "application/ld+json";
+  try {
+    throw new Error("boom");
+  } catch (mime) {
+    return <script is:inline type={mime}>const n: number = 1;</script>;
+  }
+})()}`,
+      "pages/catch-shadow.astro",
+    ),
+  ).toEqual([{ file: "pages/catch-shadow.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  var mime = "application/ld+json";
+  for (var mime of ["text/javascript"]) {}
+  return <script is:inline type={mime}>const n: number = 1;</script>;
+})()}`,
+      "pages/var-for-of-write.astro",
+    ),
+  ).toEqual([{ file: "pages/var-for-of-write.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  var mime = "application/ld+json";
+  {
+    var mime = "text/javascript";
+  }
+  return <script is:inline type={mime}>const n: number = 1;</script>;
+})()}`,
+      "pages/var-nested-redeclare.astro",
+    ),
+  ).toEqual([{ file: "pages/var-nested-redeclare.astro", id: "invalid-javascript" }]);
 });
 
 test("scanAstroSource treats a preceding spread type as unknown instead of skipping", () => {
