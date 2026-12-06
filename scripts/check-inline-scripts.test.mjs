@@ -167,3 +167,67 @@ test("scanAstroSource allows inline modules and still rejects TypeScript", () =>
     ),
   ).toEqual([{ file: "pages/mod.astro", id: "invalid-javascript" }]);
 });
+
+test("scanAstroSource skips JSON-LD data blocks, including expression and frontmatter types", () => {
+  const json = '{"@context":"https://schema.org"}';
+  expect(
+    scanAstroSource(
+      `<script is:inline type="application/ld+json">${json}</script>`,
+      "pages/quoted-jsonld.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type=application/ld+json>${json}</script>`,
+      "pages/unquoted-jsonld.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type={"application/ld+json"}>${json}</script>`,
+      "pages/expr-jsonld.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type={("application/ld+json")}>${json}</script>`,
+      "pages/paren-jsonld.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type={\`application/ld+json\`}>${json}</script>`,
+      "pages/tpl-jsonld.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `---
+const JSON_LD_TYPE = "application/ld+json";
+---
+<script is:inline type={JSON_LD_TYPE}>${json}</script>`,
+      "pages/ident-jsonld.astro",
+    ),
+  ).toEqual([]);
+});
+
+test("scanAstroSource still checks expression-valued module types and ignores data-type", () => {
+  expect(
+    scanAstroSource(
+      `<script is:inline type={"module"}>const version: string = "1.0";</script>`,
+      "pages/expr-module.astro",
+    ),
+  ).toEqual([{ file: "pages/expr-module.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline data-type="config">const bad: string = "nope";</script>`,
+      "pages/data-type.astro",
+    ),
+  ).toEqual([{ file: "pages/data-type.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script type="module">const version: string = "1.0";</script>`,
+      "pages/bundled-module.astro",
+    ),
+  ).toEqual([]);
+});
