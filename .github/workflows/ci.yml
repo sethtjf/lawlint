@@ -76,7 +76,7 @@ jobs:
           toolchain: stable
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
-      # Exceptions live in audit.toml. The Rust crates are being retired;
+      # Exceptions live in .cargo/audit.toml. The Rust crates are being retired;
       # do not take zip 0.6 → 9 or zstd-safe 5 → 7 upgrades on that stack.
       - run: cargo audit --deny warnings
       - uses: oven-sh/setup-bun@v2
