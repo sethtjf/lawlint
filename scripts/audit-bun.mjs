@@ -11,10 +11,10 @@ const ignored = [
   "GHSA-8hv8-536x-4wqp", // Astro 5 nested under Scalar's build adapter
   "GHSA-f88m-g3jw-g9cj", // sharp 0.34 nested under Scalar's build adapter
   "GHSA-4cwx-7wf7-3272", // undici 7 nested under Blume's build tooling
-  "GHSA-xjj6-f33q-929c", // undici 7.29.1 under Miniflare; 8.12.2 breaks Wrangler on Node 22.12
-  "GHSA-4w7w-5xrc-9h26", // undici 7.29.1 under Miniflare; 8.12.2 breaks Wrangler on Node 22.12
-  "GHSA-2m5v-pch6-74hx", // undici 7.29.1 under Miniflare; 8.12.2 breaks Wrangler on Node 22.12
-  "GHSA-qrxm-fqhp-jwvm", // undici 7.29.1 under Miniflare; 8.12.2 breaks Wrangler on Node 22.12
+  "GHSA-xjj6-f33q-929c", // undici 7.29.1 exact pin in @scalar/json-magic (Blume/Scalar)
+  "GHSA-4w7w-5xrc-9h26", // undici 7.29.1 exact pin in @scalar/json-magic (Blume/Scalar)
+  "GHSA-2m5v-pch6-74hx", // undici 7.29.1 exact pin in @scalar/json-magic (Blume/Scalar)
+  "GHSA-qrxm-fqhp-jwvm", // undici 7.29.1 exact pin in @scalar/json-magic (Blume/Scalar)
   "GHSA-w3rx-r6r6-pgpr", // image-size used by Blume's local asset build
   "GHSA-5p2g-fcmc-qvqq", // image-size used by Blume's local asset build
   "GHSA-9wv6-86v2-598j", // path-to-regexp in an unused Vercel adapter

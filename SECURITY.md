@@ -37,11 +37,12 @@ and website checks exercise the pinned graph successfully. It also pins patched
 releases that Blume/Astro still request below the advisory floor. Do not pin
 `undici` 8 globally: Miniflare loads it at Wrangler startup, and 8.12.2 needs
 `zlib.createZstdDecompress`, which Node 22.12 (the documented minimum) lacks.
-Bun cannot nest an override, so Miniflare stays on undici 7.29.1 and those
-advisories stay in `scripts/audit-bun.mjs`.
-Revisit these overrides when those consumers support the current majors
-cleanly, and remove them only after the lockfile and the full website build
-remain green.
+Wrangler is pinned to `4.171.0` so Miniflare uses patched undici 7.30.2 on
+that same Node minimum. `@scalar/json-magic` still exact-pins undici 7.29.1;
+those advisories stay in `scripts/audit-bun.mjs` until Blume/Scalar move off
+that pin. Revisit these overrides when those consumers support the current
+majors cleanly, and remove them only after the lockfile and the full website
+build remain green.
 
 Native installers use the unsigned `latest/VERSION` object as a release
 pointer, then verify the selected immutable archive against that release's
