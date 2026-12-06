@@ -390,12 +390,14 @@ function applyVarDecl(stmt, bindings) {
   if (!stmt || typeof stmt !== "object" || stmt.type !== "VariableDeclaration") return;
   const declarations = "declarations" in stmt ? stmt.declarations : null;
   if (!Array.isArray(declarations)) return;
+  const immutable = stmt.kind === "const";
   for (const decl of declarations) {
     if (!decl || typeof decl !== "object") continue;
     const names = new Set();
     collectBindingNames("id" in decl ? decl.id : undefined, names);
     /** @type {Binding} */
     const binding =
+      immutable &&
       names.size === 1 &&
       "id" in decl &&
       decl.id &&

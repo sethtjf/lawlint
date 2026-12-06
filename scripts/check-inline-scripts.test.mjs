@@ -286,6 +286,25 @@ const scriptType = "application/ld+json";
       "pages/local-const.astro",
     ),
   ).toEqual([{ file: "pages/local-const.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{items.map((item) => {
+  let mime = "application/ld+json";
+  mime = "module";
+  return <script is:inline type={mime}>const n: number = 1;</script>;
+})}`,
+      "pages/let-reassign.astro",
+    ),
+  ).toEqual([{ file: "pages/let-reassign.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `{(() => {
+  let mime;
+  return <script is:inline {...{type: mime}} type="module">await Promise.resolve();</script>;
+})()}`,
+      "pages/let-uninitialized.astro",
+    ),
+  ).toEqual([]);
 });
 
 test("scanAstroSource treats a preceding spread type as unknown instead of skipping", () => {
