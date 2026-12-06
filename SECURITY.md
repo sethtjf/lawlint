@@ -33,10 +33,15 @@ new fixed release should be adopted and its exception removed before merging.
 The root Bun manifest intentionally overrides `ip-address` to `10.5.0`. Some
 Blume build tooling still requests the older `^9` range, but the release build
 and website checks exercise the pinned graph successfully. It also pins patched
-`cross-spawn`, `dompurify`, `body-parser`, `tar`, `zod`, `undici`, and `ws`
-releases that Blume/Astro still request below the advisory floor. Revisit these
-overrides when those consumers support the current majors cleanly, and remove
-them only after the lockfile and the full website build remain green.
+`cross-spawn`, `dompurify`, `body-parser`, `tar`, `zod`, and `ws`
+releases that Blume/Astro still request below the advisory floor. Do not pin
+`undici` 8 globally: Miniflare loads it at Wrangler startup, and 8.12.2 needs
+`zlib.createZstdDecompress`, which Node 22.12 (the documented minimum) lacks.
+Bun cannot nest an override, so Miniflare stays on undici 7.29.1 and those
+advisories stay in `scripts/audit-bun.mjs`.
+Revisit these overrides when those consumers support the current majors
+cleanly, and remove them only after the lockfile and the full website build
+remain green.
 
 Native installers use the unsigned `latest/VERSION` object as a release
 pointer, then verify the selected immutable archive against that release's
