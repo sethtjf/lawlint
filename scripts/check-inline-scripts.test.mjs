@@ -111,6 +111,13 @@ test("extractScriptTags keeps going after a regex with slashes in define:vars", 
   ]);
 });
 
+test("scanAstroSource flags a mixed-case closer inside a JS string", () => {
+  expect(
+    scanAstroSource(`<script is:inline>console.log("</SCRIPT>")</script>`, "pages/close.astro"),
+  ).toEqual([{ file: "pages/close.astro", id: "invalid-javascript" }]);
+  expect(forbiddenHits('console.log("</SCRIPT>")')).toEqual(["invalid-javascript"]);
+});
+
 test("scanAstroSource ignores processed (non-inline) scripts", () => {
   const source = `
 ---

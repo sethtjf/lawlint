@@ -120,6 +120,12 @@ export function scanAstroSource(source, file = "input.astro") {
   const findings = [];
   for (const { attrs, body, program } of collectScripts(source)) {
     if (!isInlineScript(attrs)) continue;
+    // Browsers close <script> on </script> case-insensitively, even inside
+    // a JS string. Astro still treats </SCRIPT> as body text.
+    if (/<\/script/i.test(body)) {
+      findings.push({ file, id: "invalid-javascript" });
+      continue;
+    }
     if (programHasTypeScript(program)) {
       findings.push({ file, id: "invalid-javascript" });
       continue;
