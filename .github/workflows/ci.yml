@@ -76,9 +76,9 @@ jobs:
           toolchain: stable
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
-      # RUSTSEC-2024-0449: unsafe-libyaml (via serde_yaml) is unmaintained, with no
-      # patched release. The Rust crates are being retired in favor of packages/core.
-      - run: cargo audit --deny warnings --ignore RUSTSEC-2024-0449
+      # Exceptions live in audit.toml. The Rust crates are being retired;
+      # do not take zip 0.6 → 9 or zstd-safe 5 → 7 upgrades on that stack.
+      - run: cargo audit --deny warnings
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
