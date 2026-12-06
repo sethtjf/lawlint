@@ -23,6 +23,7 @@
     "test": "cargo test --workspace"
   },
   "devDependencies": {
+    "@astrojs/compiler-rs": "0.5.1",
     "@biomejs/biome": "1.9.4",
     "@conventional-commits/parser": "^0.4.1",
     "acorn": "8.19.0",

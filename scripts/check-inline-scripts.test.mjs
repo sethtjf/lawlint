@@ -96,6 +96,21 @@ test("extractScriptTags keeps going after a template-literal apostrophe in defin
   ]);
 });
 
+test("extractScriptTags keeps going after a regex with slashes in define:vars", () => {
+  const source = `
+<script is:inline define:vars={{ hasSlash: /\\//.test(to) }}>
+  window.location.replace(to);
+</script>
+<script is:inline>
+  const count: number = 1;
+</script>
+`;
+  expect(extractScriptTags(source)).toHaveLength(2);
+  expect(scanAstroSource(source, "pages/re.astro")).toEqual([
+    { file: "pages/re.astro", id: "invalid-javascript" },
+  ]);
+});
+
 test("scanAstroSource ignores processed (non-inline) scripts", () => {
   const source = `
 ---
