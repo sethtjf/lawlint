@@ -136,7 +136,6 @@ function staticString(node, options = {}) {
     if (typeof current.value === "string") {
       return options.decodeHtml ? decodeHtmlCharacterReferences(current.value) : current.value;
     }
-    if (current.value === null) return "";
     return undefined;
   }
   if (
@@ -152,13 +151,16 @@ function staticString(node, options = {}) {
       if (typeof quasiVal.raw === "string") return quasiVal.raw;
     }
   }
-  if (current.type === "Identifier" && current.name === "undefined") return "";
   return undefined;
 }
 
-/** @param {unknown} program @returns {Map<string, string>} */
+/**
+ * @typedef {{ kind: "value", value: string } | { kind: "omit" } | { kind: "unknown" }} Binding
+ */
+
+/** @param {unknown} program @returns {Map<string, Binding>} */
 function frontmatterConstStrings(program) {
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, Binding>} */
   const bindings = new Map();
   const body = program && typeof program === "object" && "body" in program ? program.body : null;
   if (!Array.isArray(body)) return bindings;
@@ -172,12 +174,33 @@ function frontmatterConstStrings(program) {
       const id = "id" in decl ? decl.id : null;
       if (!id || typeof id !== "object" || id.type !== "Identifier") continue;
       if (typeof id.name !== "string") continue;
-      const value = staticString("init" in decl ? decl.init : undefined);
-      if (value === undefined || bindings.has(id.name)) {
+      const init = "init" in decl ? decl.init : undefined;
+      const current = unwrapExpr(init);
+      /** @type {Binding | undefined} */
+      let binding;
+      if (
+        current &&
+        typeof current === "object" &&
+        current.type === "Literal" &&
+        current.value === null
+      ) {
+        binding = { kind: "omit" };
+      } else if (
+        current &&
+        typeof current === "object" &&
+        current.type === "Identifier" &&
+        current.name === "undefined"
+      ) {
+        binding = { kind: "omit" };
+      } else {
+        const value = staticString(init);
+        if (value !== undefined) binding = { kind: "value", value };
+      }
+      if (binding === undefined || bindings.has(id.name)) {
         bindings.delete(id.name);
         continue;
       }
-      bindings.set(id.name, value);
+      bindings.set(id.name, binding);
     }
   }
   return bindings;
@@ -218,14 +241,24 @@ function mimeEssence(value) {
 
 /**
  * @param {unknown} node
- * @param {Map<string, string>} bindings
- * @param {Set<string>} shadowed
+ * @param {Map<string, Binding>} bindings
  * @param {boolean} decodeHtml
- * @returns {{ kind: "value", value: string } | { kind: "omit" } | { kind: "unknown" }}
+ * @returns {Binding}
  */
-function resolvedTypeNode(node, bindings, shadowed, decodeHtml) {
+function resolvedTypeNode(node, bindings, decodeHtml) {
   if (node === null || node === undefined) return { kind: "value", value: "" };
   const current = unwrapExpr(node);
+  if (
+    current &&
+    typeof current === "object" &&
+    current.type === "Identifier" &&
+    typeof current.name === "string"
+  ) {
+    const bound = bindings.get(current.name);
+    if (bound) return bound;
+    if (current.name === "undefined") return { kind: "omit" };
+    return { kind: "unknown" };
+  }
   if (
     current &&
     typeof current === "object" &&
@@ -234,50 +267,31 @@ function resolvedTypeNode(node, bindings, shadowed, decodeHtml) {
   ) {
     return { kind: "omit" };
   }
-  if (
-    current &&
-    typeof current === "object" &&
-    current.type === "Identifier" &&
-    current.name === "undefined"
-  ) {
-    return { kind: "omit" };
-  }
-  let value = staticString(node, { decodeHtml });
-  if (value === undefined) {
-    const expr = unwrapExpr(node);
-    if (
-      expr &&
-      typeof expr === "object" &&
-      expr.type === "Identifier" &&
-      typeof expr.name === "string" &&
-      !shadowed.has(expr.name)
-    ) {
-      value = bindings.get(expr.name);
-    }
-  }
+  const value = staticString(node, { decodeHtml });
   if (value === undefined) return { kind: "unknown" };
   return { kind: "value", value };
 }
 
 /**
- * First `type` this spread emits, if it can be decided statically. Astro
- * omits `null` / `undefined` entries, so those do not hide a later type.
+ * First `type` this spread emits, if it can be decided statically. Exact
+ * duplicate keys keep insertion order and the last value. Case variants are
+ * distinct keys; HTML keeps the first emitted `type`.
  *
  * @param {unknown} attr
- * @param {Map<string, string>} bindings
- * @param {Set<string>} shadowed
- * @returns {{ kind: "none" } | { kind: "omit" } | { kind: "value", value: string } | { kind: "unknown" }}
+ * @param {Map<string, Binding>} bindings
+ * @returns {{ kind: "none" } | Binding}
  */
-function typeFromSpread(attr, bindings, shadowed) {
+function typeFromSpread(attr, bindings) {
   if (!attr || typeof attr !== "object" || attr.type !== "JSXSpreadAttribute") {
     return { kind: "none" };
   }
   const arg = unwrapExpr("argument" in attr ? attr.argument : undefined);
-  if (!arg || typeof arg !== "object" || arg.type !== "ObjectExpression")
+  if (!arg || typeof arg !== "object" || arg.type !== "ObjectExpression") {
     return { kind: "unknown" };
+  }
   if (!Array.isArray(arg.properties)) return { kind: "unknown" };
-  /** @type {{ kind: "none" } | { kind: "omit" } | { kind: "value", value: string }} */
-  let emitted = { kind: "none" };
+  /** @type {Map<string, unknown>} */
+  const byExactKey = new Map();
   for (const prop of arg.properties) {
     if (!prop || typeof prop !== "object") return { kind: "unknown" };
     if (prop.type === "SpreadElement") return { kind: "unknown" };
@@ -289,30 +303,32 @@ function typeFromSpread(attr, bindings, shadowed) {
     if (key.type === "Identifier" && typeof key.name === "string") name = key.name;
     else if (key.type === "Literal" && typeof key.value === "string") name = key.value;
     else return { kind: "unknown" };
+    byExactKey.set(name, prop);
+  }
+  for (const [name, prop] of byExactKey) {
     if (name.toLowerCase() !== "type") continue;
     const resolved = resolvedTypeNode(
-      "value" in prop ? prop.value : undefined,
+      prop && typeof prop === "object" && "value" in prop ? prop.value : undefined,
       bindings,
-      shadowed,
       false,
     );
     if (resolved.kind === "unknown") return { kind: "unknown" };
-    emitted = resolved;
+    if (resolved.kind === "omit") continue;
+    return resolved;
   }
-  return emitted;
+  return { kind: "none" };
 }
 
 /**
  * @param {unknown[]} attributes
- * @param {Map<string, string>} bindings
- * @param {Set<string>} shadowed
+ * @param {Map<string, Binding>} bindings
  * @returns {string | undefined}
  */
-function scriptTypeEssence(attributes, bindings, shadowed) {
+function scriptTypeEssence(attributes, bindings) {
   // HTML keeps the first emitted `type`. Walk spreads and attributes in order.
   for (const attr of attributes) {
     if (attr && typeof attr === "object" && attr.type === "JSXSpreadAttribute") {
-      const fromSpread = typeFromSpread(attr, bindings, shadowed);
+      const fromSpread = typeFromSpread(attr, bindings);
       if (fromSpread.kind === "unknown") return undefined;
       if (fromSpread.kind === "none" || fromSpread.kind === "omit") continue;
       return mimeEssence(fromSpread.value);
@@ -321,7 +337,7 @@ function scriptTypeEssence(attributes, bindings, shadowed) {
     if (!attr || typeof attr !== "object") return "";
     const raw = "value" in attr ? attr.value : undefined;
     const isMarkupLiteral = raw && typeof raw === "object" && raw.type === "Literal";
-    const resolved = resolvedTypeNode(raw, bindings, shadowed, Boolean(isMarkupLiteral));
+    const resolved = resolvedTypeNode(raw, bindings, Boolean(isMarkupLiteral));
     if (resolved.kind === "omit") continue;
     if (resolved.kind === "unknown") return undefined;
     return mimeEssence(resolved.value);
@@ -369,29 +385,76 @@ function parsesAsJavaScript(source, mode) {
   return acornParses(source, mode);
 }
 
+/** @param {unknown} stmt @param {Map<string, Binding>} bindings */
+function applyVarDecl(stmt, bindings) {
+  if (!stmt || typeof stmt !== "object" || stmt.type !== "VariableDeclaration") return;
+  const declarations = "declarations" in stmt ? stmt.declarations : null;
+  if (!Array.isArray(declarations)) return;
+  for (const decl of declarations) {
+    if (!decl || typeof decl !== "object") continue;
+    const names = new Set();
+    collectBindingNames("id" in decl ? decl.id : undefined, names);
+    /** @type {Binding} */
+    const binding =
+      names.size === 1 &&
+      "id" in decl &&
+      decl.id &&
+      typeof decl.id === "object" &&
+      decl.id.type === "Identifier"
+        ? resolvedTypeNode("init" in decl ? decl.init : undefined, bindings, false)
+        : { kind: "unknown" };
+    for (const name of names) bindings.set(name, binding);
+  }
+}
+
 /**
  * @param {unknown} node
- * @param {Set<string>} shadowed
- * @param {(n: object, shadowed: Set<string>) => void} visit
+ * @param {Map<string, Binding>} bindings
+ * @param {(n: object, bindings: Map<string, Binding>) => void} visit
  */
-function walkAst(node, shadowed, visit) {
+function walkAst(node, bindings, visit) {
   if (node === null || typeof node !== "object") return;
-  if ("type" in node && typeof node.type === "string") visit(node, shadowed);
+  if ("type" in node && typeof node.type === "string") visit(node, bindings);
   const isFn =
     "type" in node &&
     (node.type === "ArrowFunctionExpression" ||
       node.type === "FunctionExpression" ||
       node.type === "FunctionDeclaration");
-  let nextShadowed = shadowed;
+  let childBindings = bindings;
   if (isFn && "params" in node && Array.isArray(node.params)) {
-    nextShadowed = new Set(shadowed);
-    for (const param of node.params) collectBindingNames(param, nextShadowed);
+    childBindings = new Map(bindings);
+    for (const param of node.params) {
+      const names = new Set();
+      collectBindingNames(param, names);
+      for (const name of names) childBindings.set(name, { kind: "unknown" });
+    }
+  }
+  if (
+    "type" in node &&
+    node.type === "BlockStatement" &&
+    "body" in node &&
+    Array.isArray(node.body)
+  ) {
+    const blockBindings = childBindings === bindings ? new Map(bindings) : childBindings;
+    for (const stmt of node.body) {
+      walkAst(stmt, blockBindings, visit);
+      applyVarDecl(stmt, blockBindings);
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "body") continue;
+      if (Array.isArray(value)) {
+        for (const item of value) walkAst(item, blockBindings, visit);
+      } else {
+        walkAst(value, blockBindings, visit);
+      }
+    }
+    return;
   }
   for (const value of Object.values(node)) {
     if (Array.isArray(value)) {
-      for (const item of value) walkAst(item, nextShadowed, visit);
+      for (const item of value) walkAst(item, childBindings, visit);
     } else {
-      walkAst(value, nextShadowed, visit);
+      walkAst(value, childBindings, visit);
     }
   }
 }
@@ -400,7 +463,7 @@ function walkAst(node, shadowed, visit) {
 function programHasTypeScript(program) {
   if (!program) return false;
   let found = false;
-  walkAst(program, new Set(), (node) => {
+  walkAst(program, new Map(), (node) => {
     if (typeof node.type === "string" && node.type.startsWith("TS")) found = true;
   });
   return found;
@@ -408,7 +471,7 @@ function programHasTypeScript(program) {
 
 /**
  * @param {string} source
- * @returns {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, string>, shadowed: Set<string> }[]}
+ * @returns {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, Binding> }[]}
  */
 function collectScripts(source) {
   const { ast } = parse(source);
@@ -418,10 +481,10 @@ function collectScripts(source) {
     frontmatter && typeof frontmatter === "object" && "program" in frontmatter
       ? frontmatter.program
       : null;
-  const bindings = frontmatterConstStrings(frontmatterProgram);
-  /** @type {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, string>, shadowed: Set<string> }[]} */
+  const rootBindings = frontmatterConstStrings(frontmatterProgram);
+  /** @type {{ attrs: string, body: string, program: object | null, attributes: unknown[], bindings: Map<string, Binding> }[]} */
   const tags = [];
-  walkAst(ast, new Set(), (node, shadowed) => {
+  walkAst(ast, rootBindings, (node, bindings) => {
     if (node.type !== "JSXElement") return;
     const open = "openingElement" in node ? node.openingElement : null;
     if (!open || typeof open !== "object") return;
@@ -449,8 +512,7 @@ function collectScripts(source) {
       body: source.slice(open.end, close.start),
       program: program && typeof program === "object" ? program : null,
       attributes,
-      bindings,
-      shadowed,
+      bindings: new Map(bindings),
     });
   });
   return tags;
@@ -481,9 +543,9 @@ export function forbiddenHits(body, sourceType = "script") {
 export function scanAstroSource(source, file = "input.astro") {
   /** @type {{ file: string, id: string }[]} */
   const findings = [];
-  for (const { attrs, body, program, attributes, bindings, shadowed } of collectScripts(source)) {
+  for (const { attrs, body, program, attributes, bindings } of collectScripts(source)) {
     if (!isInlineScript(attrs)) continue;
-    const essence = scriptTypeEssence(attributes, bindings, shadowed);
+    const essence = scriptTypeEssence(attributes, bindings);
     if (!isExecutableJsType(essence)) continue;
     // Browsers close <script> on </script> case-insensitively, even inside
     // a JS string. Astro still treats </SCRIPT> as body text.

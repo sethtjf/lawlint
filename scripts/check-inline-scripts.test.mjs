@@ -274,6 +274,18 @@ const JSON_LD_TYPE = "application/ld+json";
       "pages/unshadowed.astro",
     ),
   ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `---
+const scriptType = "application/ld+json";
+---
+{items.map((item) => {
+  const scriptType = "module";
+  return <script is:inline {...{type: scriptType}}>const n: number = 1;</script>;
+})}`,
+      "pages/local-const.astro",
+    ),
+  ).toEqual([{ file: "pages/local-const.astro", id: "invalid-javascript" }]);
 });
 
 test("scanAstroSource treats a preceding spread type as unknown instead of skipping", () => {
@@ -324,6 +336,30 @@ test("scanAstroSource uses a resolved spread type instead of unknown parse mode"
       "pages/module-with.astro",
     ),
   ).toEqual([{ file: "pages/module-with.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline {...{type: "text/javascript", TYPE: "application/ld+json"}}>const n: number = 1;</script>`,
+      "pages/spread-key-order.astro",
+    ),
+  ).toEqual([{ file: "pages/spread-key-order.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `---
+const inheritedType = null;
+---
+<script is:inline {...{type: inheritedType}} type="module">await Promise.resolve();</script>`,
+      "pages/nullish-fallback.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `---
+const inheritedType = "";
+---
+<script is:inline {...{type: inheritedType}} type="module">await Promise.resolve();</script>`,
+      "pages/empty-string-masks.astro",
+    ),
+  ).toEqual([{ file: "pages/empty-string-masks.astro", id: "invalid-javascript" }]);
 });
 
 test("scanAstroSource still checks expression-valued module types and ignores data-type", () => {
