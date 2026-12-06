@@ -6,7 +6,6 @@ import {
   type Severity,
   type Tier,
   builtInRuleSources,
-  builtInSet,
   parseRule,
 } from "@lawlint/core";
 
@@ -36,17 +35,14 @@ export function ruleDocHref(ruleId: string): string {
   return `/docs/rules/${encodeURIComponent(bareRuleId(ruleId))}`;
 }
 
-export function builtInRuleIds(): string[] {
-  return builtInSet()
-    .metas()
-    .map((meta) => bareRuleId(meta.id))
-    .sort((a, b) => a.localeCompare(b));
-}
-
 export function builtInRuleDocs(): RuleDoc[] {
   return builtInRuleSources()
     .map(([file, markdown]) => parseRuleDoc(file, markdown))
     .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export function builtInRuleIds(): string[] {
+  return builtInRuleDocs().map((doc) => doc.id);
 }
 
 function stripSurroundingQuotes(value: string): string {
