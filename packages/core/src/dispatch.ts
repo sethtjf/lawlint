@@ -1,12 +1,10 @@
-// Single-pass dispatcher: traversal, scope mask, suppression — mirrors dispatch.rs.
-
 import type { LintOptions } from "./config";
 import type { BlockKind, Document, Sentence } from "./document";
 import type { RuleSet } from "./registry";
 import { Ctx, type Rule } from "./rule";
 import { lineStarts, wordCount } from "./scoring";
 import type { Diagnostic, Scope, TextRange } from "./types";
-import { type Src, wsTrim, wsTrimEnd, wsTrimStart } from "./utf8";
+import { type Src, wsTrim } from "./utf8";
 
 function blockAdmitted(scope: Scope, kind: BlockKind): boolean {
   if (scope === "all") return true;
@@ -38,8 +36,6 @@ export function maskContains(mask: TextRange[], span: TextRange): boolean {
   const r = mask[idx - 1];
   return r.start <= span.start && span.end <= r.end;
 }
-
-// ---- Suppression comments ----------------------------------------------
 
 interface LineSuppression {
   all: boolean;
@@ -148,7 +144,6 @@ function parseIds(rest: string, ruleSet: RuleSet): { all: boolean; ids: Set<stri
 
 /** Byte offset of the first ASCII-case-insensitive occurrence of needle. */
 function findDirective(line: string, needle: string): number {
-  const lower = line.toLowerCase();
   // needle is pure ASCII; toLowerCase on the line could shift offsets for
   // non-ASCII chars (e.g. İ). Scan byte-wise instead.
   const bytes = new TextEncoder().encode(line);

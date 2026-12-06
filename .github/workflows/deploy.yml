@@ -33,7 +33,7 @@ jobs:
       # 22.12+, as does the Astro 7 it generates against.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
 
       - name: Pin website downloads to the published release
         shell: bash

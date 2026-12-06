@@ -1,5 +1,3 @@
-// Error types, Display strings identical to the Rust thiserror output.
-
 export type LoadErrorKind =
   | "io"
   | "yaml"

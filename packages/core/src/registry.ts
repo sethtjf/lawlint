@@ -1,5 +1,3 @@
-// RuleSet: packages, defs, aliases — mirrors registry.rs.
-
 import type { LintOptions } from "./config";
 import { DensityEngine } from "./engines/density";
 import { LeadingEngine } from "./engines/leading";

@@ -1,5 +1,3 @@
-// Lint options — same camelCase JSON the wasm binding accepts.
-
 import type { Severity } from "./types";
 
 export interface LintOptions {
@@ -40,7 +38,7 @@ export function aiModel(options: LintOptions, feature: string): string | undefin
   return ai.features?.[feature] ?? ai.model;
 }
 
-/** Accept the same camelCase JSON the wasm binding accepts. */
+/** Trust the CLI/playground JSON shape; callers pass already-typed objects. */
 export function parseLintOptions(json: unknown): LintOptions {
   if (json == null || typeof json !== "object") return {};
   return json as LintOptions;

@@ -1,29 +1,13 @@
-// Rewrite `word/document.xml`, turning each fix into a Word revision
-// (`<w:del>` + `<w:ins>`) wrapped in a comment range, or — when a rewrite
-// isn't safe — a comment-only anchor that leaves the text untouched.
-// Everything else is streamed through byte-for-byte.
+// Rewrite `word/document.xml` into Word revisions. A fix becomes a redline
+// only when its whole span sits inside one simple run (optional `<w:rPr>` +
+// exactly one `<w:t>`) that is not already inside a revision. Redlines never
+// cross a run boundary and never overlap. Comment-only anchors have no such
+// restriction. Offsets are UTF-8 bytes into the run text.
 //
-// Scope: a fix is applied as a redline only when its whole span sits inside
-// a single "simple" run (optional `<w:rPr>` + exactly one `<w:t>`) that is
-// not already inside an existing revision; redlines never cross a run
-// boundary and never overlap another redline. Comment-only anchors have no
-// such restriction: `<w:commentRangeStart>`/`<w:commentRangeEnd>` are
-// independent point markers.
-//
-// All `start`/`end` offsets are UTF-8 byte offsets into the run's text.
-//
-// Emission is two passes:
-//   1. `classify` walks the document read-only and decides, for every run
-//      that has edits, whether it is simple enough to touch; pieces on an
-//      ineligible run have their `comment_id` voided (both halves of a
-//      split comment share the id, so they drop together and can never
-//      leave an orphaned marker).
-//   2. The read+write pass streams the document and, for each run with
-//      surviving pieces, does a boundary-event sweep over sorted cut
-//      points: markers at each cut point, then either a kept run or (inside
-//      an active redline) a `<w:del>` piece per segment.
+// Two passes: `classify` voids `comment_id` on ineligible runs (both halves
+// of a split comment share the id, so they drop together). The write pass
+// then sweeps cut points and emits markers, kept runs, or `<w:del>` pieces.
 
-import { DocxError } from "./index";
 import {
   NsScope,
   type XmlEvent,
@@ -193,8 +177,6 @@ function countWt(buffer: XmlEvent[]): number {
   }
   return n;
 }
-
-// -- Generated markup (quick-xml serialization semantics) ------------------
 
 function emitRpr(out: string[], rpr: XmlEvent[]): void {
   for (const ev of rpr) out.push(ev.raw);

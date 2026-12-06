@@ -4,13 +4,12 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { type Diagnostic, lint } from "@lawlint/core";
 import { unzipSync } from "fflate";
 import { type ReviseOptions, applyTrackedChanges, extract } from "../src/index";
 
 const ROOT = join(import.meta.dir, "../../..");
-const GOLDEN_DIR = join(ROOT, "parity/golden/docx");
 
 const encoder = new TextEncoder();
 

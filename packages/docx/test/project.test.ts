@@ -1,6 +1,6 @@
 // Ported from crates/lawlint-docx/src/project.rs #[cfg(test)].
 
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { type Projection, project } from "../src/project";
 
 const NS =

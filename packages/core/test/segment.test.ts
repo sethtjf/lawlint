@@ -9,10 +9,6 @@ import { wsTrim } from "../src/utf8";
 function sentences(text: string): Sentence[] {
   return splitSentences(text, 0, text);
 }
-function sentenceTexts(text: string): string[] {
-  const src = new Src(text);
-  return sentences(text).map((s) => src.slice(s.range.start, s.range.end));
-}
 function slice(text: string, r: { start: number; end: number }): string {
   return new Src(text).slice(r.start, r.end);
 }

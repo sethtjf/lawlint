@@ -5,9 +5,9 @@
     "": {
       "name": "lawlint",
       "devDependencies": {
-        "@biomejs/biome": "^1.9.4",
+        "@biomejs/biome": "1.9.4",
         "@conventional-commits/parser": "^0.4.1",
-        "typescript": "^5.9.3",
+        "typescript": "5.9.3",
       },
     },
     "apps/website": {

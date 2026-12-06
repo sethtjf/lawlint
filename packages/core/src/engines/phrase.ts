@@ -1,11 +1,9 @@
-// Phrase engine — mirrors engines/phrase.rs.
-
 import type { Block } from "../document";
 import { LoadError } from "../error";
 import { type RuleDef, scanCaptureRefs, validateFixCaptureRefs } from "../loader";
 import { compileRustRegex, rustFindIter } from "../regex";
 import type { Ctx, Interests, Report, Rule, RuleMeta } from "../rule";
-import { Src, isAlphabetic, isUppercase, utf8Len } from "../utf8";
+import { isAlphabetic, isUppercase, utf8Len } from "../utf8";
 
 type FixSpec =
   | { kind: "literal"; text: string }

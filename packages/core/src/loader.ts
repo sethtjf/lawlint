@@ -1,6 +1,4 @@
-// Markdown rule parsing + validation — mirrors loader.rs.
-// Frontmatter parsed with the `yaml` package; validation produces the same
-// LoadError messages as the Rust serde-based loader.
+// Validation produces the same LoadError messages as the Rust serde-based loader.
 
 import { type Document, parseDocument } from "yaml";
 import { LoadError } from "./error";
@@ -58,8 +56,6 @@ export interface RuleDef {
   passExamples: string[];
   explanation?: string;
 }
-
-// ---- Capture-ref scanning (mirrors scan_capture_refs) -------------------
 
 export type CaptureRef = { kind: "number"; n: number } | { kind: "named"; name: string };
 
@@ -137,8 +133,6 @@ export function validateFixCaptureRefs(file: string, field: string, fix: string,
     }
   }
 }
-
-// ---- Enum-ish helpers ----------------------------------------------------
 
 export function parseSeverity(s: string): Severity | undefined {
   if (s === "error") return "error";
@@ -307,7 +301,6 @@ function parseFrontmatter(file: string, frontmatter: string): RuleDef {
   if (raw.id === undefined) throw LoadError.missingField(file, "id");
   if (raw.engine === undefined) throw LoadError.missingField(file, "engine");
 
-  // patterns: bare string or detailed object.
   const patterns: PatternDef[] = [];
   const rawPatterns = raw.patterns;
   if (rawPatterns !== undefined && rawPatterns !== null) {
@@ -358,7 +351,6 @@ function parseFrontmatter(file: string, frontmatter: string): RuleDef {
     }
   }
 
-  // examples: single {bad, good} or list.
   const examples: RuleExample[] = [];
   const rawExamples = raw.examples;
   if (rawExamples !== undefined && rawExamples !== null) {

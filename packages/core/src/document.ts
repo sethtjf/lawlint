@@ -1,5 +1,3 @@
-// Document tree + parsing. Every range is a UTF-8 byte offset.
-
 import { markdownBlocks, plainBlocks } from "./markdown";
 import { splitSentences } from "./segment";
 import type { TextRange } from "./types";

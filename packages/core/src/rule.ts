@@ -1,5 +1,3 @@
-// Rule interface, RuleMeta, Ctx — mirrors rule.rs.
-
 import type { Block, Document, Sentence, Token } from "./document";
 import type { RubricFragment } from "./judge";
 import type { Fix, Intent, Scope, Severity, TextRange, Tier } from "./types";

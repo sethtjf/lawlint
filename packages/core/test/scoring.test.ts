@@ -1,6 +1,6 @@
 // Ported from crates/lawlint-core/src/scoring.rs #[cfg(test)].
 
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { parse } from "../src/document";
 import { finalize, gateTier3, lineStarts, location, wordCount } from "../src/scoring";
 import type { Diagnostic, Severity, Tier } from "../src/types";
