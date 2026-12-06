@@ -14,7 +14,7 @@
     "audit:security": "bun run scripts/audit-bun.mjs",
     "dev": "bun run --cwd apps/website dev",
     "check:commits": "bun run scripts/check-commit-messages.mjs",
-    "check:toolchain": "bun run scripts/check-toolchain-sync.mjs",
+    "check:toolchain": "bun run scripts/check-toolchain-sync.mjs && bun test scripts/check-toolchain-sync.test.mjs",
     "lint": "bunx biome check apps/website packages/core packages/docx scripts",
     "typecheck": "bunx tsc --noEmit -p apps/website/tsconfig.json && bunx tsc --noEmit -p packages/core/tsconfig.json && bunx tsc --noEmit -p packages/docx/tsconfig.json",
     "test:ts": "bun test --cwd packages/core && bun test --cwd packages/docx && bun test scripts",

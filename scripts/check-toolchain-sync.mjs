@@ -18,6 +18,74 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function checkWranglerInput(errors, location, inputs) {
+  if (!isPlainObject(inputs) || !("wranglerVersion" in inputs)) return;
+  const value = inputs.wranglerVersion;
+  if (typeof value !== "string" || !value.includes("${{")) {
+    errors.push(
+      `${location}: hardcoded \`wranglerVersion: ${JSON.stringify(value)}\` — read \`devDependencies.wrangler\` from apps/website/package.json instead of duplicating the pin.`,
+    );
+  }
+}
+
+export function checkWorkflowContent(rel, yamlText) {
+  const errors = [];
+  let doc;
+  try {
+    doc = Bun.YAML.parse(yamlText);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    errors.push(`${rel}: failed to parse workflow YAML: ${msg}`);
+    return errors;
+  }
+
+  if (!isPlainObject(doc) || !isPlainObject(doc.jobs)) {
+    return errors;
+  }
+
+  for (const [jobId, job] of Object.entries(doc.jobs)) {
+    if (!isPlainObject(job)) continue;
+
+    checkWranglerInput(errors, `${rel} (job ${jobId})`, job.with);
+
+    if (!Array.isArray(job.steps)) continue;
+    for (let idx = 0; idx < job.steps.length; idx++) {
+      const step = job.steps[idx];
+      if (!isPlainObject(step)) continue;
+      const stepLabel =
+        typeof step.name === "string" && step.name.trim().length > 0
+          ? JSON.stringify(step.name)
+          : `#${idx + 1}`;
+      const location = `${rel} (job ${jobId}, step ${stepLabel})`;
+      const inputs = isPlainObject(step.with) ? step.with : {};
+
+      if (typeof step.uses === "string" && step.uses.startsWith("oven-sh/setup-bun@")) {
+        const hasHardcoded = "bun-version" in inputs;
+        if (hasHardcoded) {
+          errors.push(
+            `${location}: hardcoded \`bun-version\` in oven-sh/setup-bun — use \`bun-version-file: .bun-version\` so .bun-version stays the single source of truth.`,
+          );
+        }
+        if (inputs["bun-version-file"] !== ".bun-version") {
+          if (!hasHardcoded || "bun-version-file" in inputs) {
+            errors.push(
+              `${location}: oven-sh/setup-bun step must set \`bun-version-file: .bun-version\`.`,
+            );
+          }
+        }
+      }
+
+      checkWranglerInput(errors, location, inputs);
+    }
+  }
+
+  return errors;
+}
+
 function checkWorkflows(rootDir) {
   const errors = [];
   const workflowsDir = join(rootDir, ".github/workflows");
@@ -27,50 +95,8 @@ function checkWorkflows(rootDir) {
 
   for (const file of files) {
     const rel = `.github/workflows/${file}`;
-    const lines = readFileSync(join(workflowsDir, file), "utf8").split("\n");
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-
-      if (/uses:\s*oven-sh\/setup-bun@/.test(line)) {
-        const stepIndent = line.search(/\S/);
-        let sawVersionFile = false;
-        let sawHardcoded = false;
-
-        for (let j = i + 1; j < lines.length; j++) {
-          const next = lines[j];
-          if (next.trim() === "" || next.trimStart().startsWith("#")) continue;
-          const indent = next.search(/\S/);
-          if (indent <= stepIndent) break;
-
-          if (/^\s*bun-version:\s*/.test(next)) {
-            sawHardcoded = true;
-            errors.push(
-              `${rel}:${j + 1}: hardcoded \`bun-version\` in oven-sh/setup-bun — use \`bun-version-file: .bun-version\` so .bun-version stays the single source of truth.`,
-            );
-          }
-          if (/^\s*bun-version-file:\s*['"]?\.bun-version['"]?\s*$/.test(next)) {
-            sawVersionFile = true;
-          }
-        }
-
-        if (!sawHardcoded && !sawVersionFile) {
-          errors.push(
-            `${rel}:${i + 1}: oven-sh/setup-bun step must set \`bun-version-file: .bun-version\`.`,
-          );
-        }
-      }
-
-      const wranglerMatch = line.match(/^\s*wranglerVersion:\s*(.+)$/);
-      if (wranglerMatch) {
-        const value = wranglerMatch[1].trim();
-        if (!value.includes("${{")) {
-          errors.push(
-            `${rel}:${i + 1}: hardcoded \`wranglerVersion: ${value}\` — read \`devDependencies.wrangler\` from apps/website/package.json instead of duplicating the pin.`,
-          );
-        }
-      }
-    }
+    const yamlText = readFileSync(join(workflowsDir, file), "utf8");
+    errors.push(...checkWorkflowContent(rel, yamlText));
   }
 
   return errors;
