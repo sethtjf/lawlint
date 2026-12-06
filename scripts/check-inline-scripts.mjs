@@ -211,62 +211,40 @@ function collectBindingNames(node, names) {
   }
 }
 
-/**
- * True when a JSX spread might emit a `type` attribute. Static object
- * literals whose keys cannot include `type` are ignored so an `{id}` spread
- * does not hide a later JSON-LD type. Computed keys, nested spreads, and
- * non-literal arguments stay unknown.
- *
- * @param {unknown} attr
- */
-function spreadCanSetType(attr) {
-  if (!attr || typeof attr !== "object" || attr.type !== "JSXSpreadAttribute") return false;
-  const arg = unwrapExpr("argument" in attr ? attr.argument : undefined);
-  if (!arg || typeof arg !== "object" || arg.type !== "ObjectExpression") return true;
-  if (!Array.isArray(arg.properties)) return true;
-  for (const prop of arg.properties) {
-    if (!prop || typeof prop !== "object") return true;
-    if (prop.type === "SpreadElement") return true;
-    if (prop.type !== "Property") return true;
-    if ("computed" in prop && prop.computed) return true;
-    const key = "key" in prop ? prop.key : undefined;
-    if (!key || typeof key !== "object") return true;
-    let name;
-    if (key.type === "Identifier" && typeof key.name === "string") name = key.name;
-    else if (key.type === "Literal" && typeof key.value === "string") name = key.value;
-    else return true;
-    if (name.toLowerCase() === "type") return true;
-  }
-  return false;
+/** @param {string} value */
+function mimeEssence(value) {
+  return value.split(";", 1)[0].trim().toLowerCase();
 }
 
 /**
- * @param {unknown[]} attributes
+ * @param {unknown} node
  * @param {Map<string, string>} bindings
  * @param {Set<string>} shadowed
- * @returns {string | undefined}
+ * @param {boolean} decodeHtml
+ * @returns {{ kind: "value", value: string } | { kind: "omit" } | { kind: "unknown" }}
  */
-function scriptTypeEssence(attributes, bindings, shadowed) {
-  const typeIndex = attributes.findIndex((attr) => attrName(attr)?.toLowerCase() === "type");
-  if (typeIndex === -1) return "";
-  // HTML keeps the first `type`. A preceding spread can supply it; a later
-  // explicit type must not skip the check. Spreads after `type` cannot override.
-  for (let i = 0; i < typeIndex; i++) {
-    const attr = attributes[i];
-    if (spreadCanSetType(attr)) return undefined;
+function resolvedTypeNode(node, bindings, shadowed, decodeHtml) {
+  if (node === null || node === undefined) return { kind: "value", value: "" };
+  const current = unwrapExpr(node);
+  if (
+    current &&
+    typeof current === "object" &&
+    current.type === "Literal" &&
+    current.value === null
+  ) {
+    return { kind: "omit" };
   }
-  const typeAttr = attributes[typeIndex];
-  if (!typeAttr || typeof typeAttr !== "object") return "";
-  if (!("value" in typeAttr) || typeAttr.value === null || typeAttr.value === undefined) {
-    return "";
+  if (
+    current &&
+    typeof current === "object" &&
+    current.type === "Identifier" &&
+    current.name === "undefined"
+  ) {
+    return { kind: "omit" };
   }
-  const raw = typeAttr.value;
-  // Markup literals keep character references in the AST (`text&#47;javascript`).
-  // Decode those; leave JS expression strings alone.
-  const isMarkupLiteral = raw && typeof raw === "object" && raw.type === "Literal";
-  let value = staticString(raw, { decodeHtml: Boolean(isMarkupLiteral) });
+  let value = staticString(node, { decodeHtml });
   if (value === undefined) {
-    const expr = unwrapExpr(raw);
+    const expr = unwrapExpr(node);
     if (
       expr &&
       typeof expr === "object" &&
@@ -277,8 +255,78 @@ function scriptTypeEssence(attributes, bindings, shadowed) {
       value = bindings.get(expr.name);
     }
   }
-  if (value === undefined) return undefined;
-  return value.split(";", 1)[0].trim().toLowerCase();
+  if (value === undefined) return { kind: "unknown" };
+  return { kind: "value", value };
+}
+
+/**
+ * First `type` this spread emits, if it can be decided statically. Astro
+ * omits `null` / `undefined` entries, so those do not hide a later type.
+ *
+ * @param {unknown} attr
+ * @param {Map<string, string>} bindings
+ * @param {Set<string>} shadowed
+ * @returns {{ kind: "none" } | { kind: "omit" } | { kind: "value", value: string } | { kind: "unknown" }}
+ */
+function typeFromSpread(attr, bindings, shadowed) {
+  if (!attr || typeof attr !== "object" || attr.type !== "JSXSpreadAttribute") {
+    return { kind: "none" };
+  }
+  const arg = unwrapExpr("argument" in attr ? attr.argument : undefined);
+  if (!arg || typeof arg !== "object" || arg.type !== "ObjectExpression")
+    return { kind: "unknown" };
+  if (!Array.isArray(arg.properties)) return { kind: "unknown" };
+  /** @type {{ kind: "none" } | { kind: "omit" } | { kind: "value", value: string }} */
+  let emitted = { kind: "none" };
+  for (const prop of arg.properties) {
+    if (!prop || typeof prop !== "object") return { kind: "unknown" };
+    if (prop.type === "SpreadElement") return { kind: "unknown" };
+    if (prop.type !== "Property") return { kind: "unknown" };
+    if ("computed" in prop && prop.computed) return { kind: "unknown" };
+    const key = "key" in prop ? prop.key : undefined;
+    if (!key || typeof key !== "object") return { kind: "unknown" };
+    let name;
+    if (key.type === "Identifier" && typeof key.name === "string") name = key.name;
+    else if (key.type === "Literal" && typeof key.value === "string") name = key.value;
+    else return { kind: "unknown" };
+    if (name.toLowerCase() !== "type") continue;
+    const resolved = resolvedTypeNode(
+      "value" in prop ? prop.value : undefined,
+      bindings,
+      shadowed,
+      false,
+    );
+    if (resolved.kind === "unknown") return { kind: "unknown" };
+    emitted = resolved;
+  }
+  return emitted;
+}
+
+/**
+ * @param {unknown[]} attributes
+ * @param {Map<string, string>} bindings
+ * @param {Set<string>} shadowed
+ * @returns {string | undefined}
+ */
+function scriptTypeEssence(attributes, bindings, shadowed) {
+  // HTML keeps the first emitted `type`. Walk spreads and attributes in order.
+  for (const attr of attributes) {
+    if (attr && typeof attr === "object" && attr.type === "JSXSpreadAttribute") {
+      const fromSpread = typeFromSpread(attr, bindings, shadowed);
+      if (fromSpread.kind === "unknown") return undefined;
+      if (fromSpread.kind === "none" || fromSpread.kind === "omit") continue;
+      return mimeEssence(fromSpread.value);
+    }
+    if (attrName(attr)?.toLowerCase() !== "type") continue;
+    if (!attr || typeof attr !== "object") return "";
+    const raw = "value" in attr ? attr.value : undefined;
+    const isMarkupLiteral = raw && typeof raw === "object" && raw.type === "Literal";
+    const resolved = resolvedTypeNode(raw, bindings, shadowed, Boolean(isMarkupLiteral));
+    if (resolved.kind === "omit") continue;
+    if (resolved.kind === "unknown") return undefined;
+    return mimeEssence(resolved.value);
+  }
+  return "";
 }
 
 /** @param {string | undefined} essence */
@@ -305,12 +353,11 @@ function acornParses(source, sourceType) {
  * as either a classic script or a module; keep a single mode when known.
  *
  * @param {string | undefined} essence
- * @param {string} attrs
  * @returns {"script" | "module" | "unknown"}
  */
-function jsParseMode(essence, attrs) {
+function jsParseMode(essence) {
   if (essence === undefined) return "unknown";
-  return essence === "module" || isModuleScript(attrs) ? "module" : "script";
+  return essence === "module" ? "module" : "script";
 }
 
 /**
@@ -450,7 +497,7 @@ export function scanAstroSource(source, file = "input.astro") {
     }
     const trimmed = body.trim();
     if (trimmed.length === 0) continue;
-    if (!parsesAsJavaScript(trimmed, jsParseMode(essence, attrs))) {
+    if (!parsesAsJavaScript(trimmed, jsParseMode(essence))) {
       findings.push({ file, id: "invalid-javascript" });
     }
   }

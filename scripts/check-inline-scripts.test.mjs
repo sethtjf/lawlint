@@ -290,6 +290,12 @@ test("scanAstroSource treats a preceding spread type as unknown instead of skipp
       "pages/spread-id-only.astro",
     ),
   ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline {...{type: null}} type="application/ld+json">${json}</script>`,
+      "pages/spread-null-type.astro",
+    ),
+  ).toEqual([]);
   // HTML keeps the first `type`, so a later spread does not override JSON-LD.
   expect(
     scanAstroSource(
@@ -297,6 +303,27 @@ test("scanAstroSource treats a preceding spread type as unknown instead of skipp
       "pages/spread-after.astro",
     ),
   ).toEqual([]);
+});
+
+test("scanAstroSource uses a resolved spread type instead of unknown parse mode", () => {
+  expect(
+    scanAstroSource(
+      `<script is:inline {...{type: "text/javascript"}} type="text/javascript">await Promise.resolve();</script>`,
+      "pages/spread-classic-await.astro",
+    ),
+  ).toEqual([{ file: "pages/spread-classic-await.astro", id: "invalid-javascript" }]);
+  expect(
+    scanAstroSource(
+      `<script is:inline {...{type: "module"}}>await Promise.resolve();</script>`,
+      "pages/spread-module-await.astro",
+    ),
+  ).toEqual([]);
+  expect(
+    scanAstroSource(
+      `<script is:inline type="module">with (globalThis) {}</script>`,
+      "pages/module-with.astro",
+    ),
+  ).toEqual([{ file: "pages/module-with.astro", id: "invalid-javascript" }]);
 });
 
 test("scanAstroSource still checks expression-valued module types and ignores data-type", () => {
